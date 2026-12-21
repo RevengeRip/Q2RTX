@@ -214,6 +214,60 @@ Sys_IsFile(const char *path)
 
 /*
 =================
+Sys_FindInstalledBasedir
+
+Resolve the game's data directory relative to the executable's own location,
+so that an install to any prefix (e.g. /usr/local) is found regardless of the
+current working directory. The executable lives in <prefix>/bin and its data
+in <prefix>/share/quake2rtx, i.e. at ../share/quake2rtx relative to the
+executable. Returns true and stores a normalized absolute path in buf on
+success; buf must be at least PATH_MAX bytes.
+=================
+*/
+static bool Sys_FindInstalledBasedir(char *buf, size_t buflen)
+{
+    char exePath[PATH_MAX];
+    char candidate[PATH_MAX];
+    char gameDir[PATH_MAX];
+    char *slash;
+    DIR *dir;
+    ssize_t len;
+
+    if (buflen < PATH_MAX)
+        return false;
+
+    // /proc/self/exe is a symlink to the executable, with symlinks resolved.
+    len = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+    if (len <= 0)
+        return false;
+    exePath[len] = '\0';
+
+    // Strip the file name, leaving the executable's directory.
+    slash = strrchr(exePath, '/');
+    if (!slash)
+        return false;
+    *slash = '\0';
+
+    if (snprintf(candidate, sizeof(candidate), "%s/../share/quake2rtx", exePath)
+            >= (int)sizeof(candidate))
+        return false;
+
+    // A valid data directory contains the baseq2 game directory.
+    if (snprintf(gameDir, sizeof(gameDir), "%s/" BASEGAME, candidate)
+            >= (int)sizeof(gameDir))
+        return false;
+
+    dir = opendir(gameDir);
+    if (!dir)
+        return false;
+    closedir(dir);
+
+    // Normalize away the ".." component into the caller's buffer.
+    return realpath(candidate, buf) != NULL;
+}
+
+/*
+=================
 Sys_Init
 =================
 */
@@ -239,7 +293,10 @@ void Sys_Init(void)
     dir_hnd = opendir(baseDirectory);
     if (dir_hnd) {
         closedir(dir_hnd);
-    } else {
+    } else if (!Sys_FindInstalledBasedir(baseDirectory, sizeof(baseDirectory))) {
+        // Not a /usr install: try the data directory relative to the
+        // executable (works for any install prefix, e.g. /usr/local),
+        // then fall back to the working directory.
         getcwd(baseDirectory, PATH_MAX);
     }
 

@@ -162,11 +162,13 @@ Note: Linux ppc64le is also known to work though not officially supported.
 
      This assembles a complete, runnable game tree: the executables go into
      `<prefix>/bin`, and the game data together with the compiled shaders and
-     game module into `<prefix>/share/quake2rtx/baseq2`. The engine locates
-     its data at the absolute path `/usr/share/quake2rtx` when that exists (so
-     installing with `--prefix /usr` is runnable as-is) and falls back to the
-     working directory otherwise; for a prefix other than `/usr`, run the
-     executable with the working directory set to `<prefix>/share/quake2rtx`.
+     game module into `<prefix>/share/quake2rtx/baseq2`. The engine locates its
+     data at the absolute path `/usr/share/quake2rtx` when that exists, and
+     otherwise resolves it relative to the executable's own location (the
+     `share/quake2rtx` directory sitting next to `bin`), so an install to any
+     prefix works as-is regardless of the working directory. As a last resort
+     it falls back to the working directory, which supports running portably
+     from an extracted tree.
 
 ## Music Playback Support
 

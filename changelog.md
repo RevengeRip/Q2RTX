@@ -22,6 +22,11 @@
     the game module and the compiled shaders are now produced inside the
     build directory, and `cmake --install` assembles a complete, runnable
     game tree in the configured install prefix (`-DCMAKE_INSTALL_PREFIX`).
+  * The engine now locates its game data relative to the executable's own
+    location, so an install to any prefix (e.g. `/usr/local`) works
+    regardless of the working directory. Previously only `/usr/share/quake2rtx`
+    and the working directory were checked, so installs to other prefixes
+    failed to find the shaders and game module.
   * The renderer selector in the video menu is hidden when only one
     renderer is compiled into the build (the read-only `vid_renderers`
     cvar reports how many are available).
