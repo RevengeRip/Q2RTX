@@ -414,7 +414,6 @@ QVK_t qvk = {
 LIST_EXTENSIONS_ACCEL_STRUCT
 LIST_EXTENSIONS_RAY_PIPELINE
 LIST_EXTENSIONS_DEBUG
-LIST_EXTENSIONS_HDR_METADATA
 LIST_EXTENSIONS_INSTANCE
 #undef VK_EXTENSION_DO
 
@@ -471,8 +470,7 @@ static const char *optional_instance_extension_name[NUM_OPTIONAL_INSTANCE_EXTENS
 #define OPTIONAL_DEVICE_EXTENSIONS					\
 	VK_OPT_EXT_DO(VK_KHR_LINE_RASTERIZATION)		\
 	VK_OPT_EXT_DO(VK_KHR_SHADER_NON_SEMANTIC_INFO)	\
-	VK_OPT_EXT_DO(VK_EXT_DEBUG_MARKER)				\
-	VK_OPT_EXT_DO(VK_EXT_HDR_METADATA)
+	VK_OPT_EXT_DO(VK_EXT_DEBUG_MARKER)
 
 enum optional_device_extension_id
 {
@@ -713,48 +711,6 @@ static bool pick_surface_format_sdr(picked_surface_format_t* picked_fmt, const V
 	return false;
 }
 
-static void
-set_hdr_metadata(void)
-{
-	if (!qvk.surf_is_hdr || !qvkSetHdrMetadataEXT)
-		return;
-
-	// Luminance targets detected from the display itself (see
-	// vkpt_update_display_hdr): the tone mapper maps the scene's peak to
-	// the display's maximum luminance, and SDR content (the UI) targets
-	// the reference luminance.
-	const float peak_nits = qvk.hdr_peak_nits;
-	const float average_nits = qvk.hdr_reference_nits;
-
-	/* The metadata must describe the color space of the signal actually
-	 * presented: Rec.2020 primaries for the HDR10 (ST 2084 PQ) swapchain,
-	 * Rec.709/sRGB primaries for the scRGB extended-linear fallback. */
-	VkXYColorEXT primary_red, primary_green, primary_blue;
-	if (qvk.surf_is_hdr10_pq) {
-		primary_red   = (VkXYColorEXT){ 0.708f, 0.292f }; /* ITU-R BT.2020 */
-		primary_green = (VkXYColorEXT){ 0.170f, 0.797f };
-		primary_blue  = (VkXYColorEXT){ 0.131f, 0.046f };
-	} else {
-		primary_red   = (VkXYColorEXT){ 0.640f, 0.330f }; /* Rec.709 / sRGB */
-		primary_green = (VkXYColorEXT){ 0.300f, 0.600f };
-		primary_blue  = (VkXYColorEXT){ 0.150f, 0.060f };
-	}
-
-	const VkHdrMetadataEXT metadata = {
-		.sType                     = VK_STRUCTURE_TYPE_HDR_METADATA_EXT,
-		.displayPrimaryRed         = primary_red,
-		.displayPrimaryGreen       = primary_green,
-		.displayPrimaryBlue        = primary_blue,
-		.whitePoint                = { 0.3127f, 0.3290f }, /* D65 (shared by Rec.709 and Rec.2020) */
-		.maxLuminance              = peak_nits,
-		.minLuminance              = 0.0f,
-		.maxContentLightLevel      = peak_nits,
-		.maxFrameAverageLightLevel = average_nits,
-	};
-
-	qvkSetHdrMetadataEXT(qvk.device, 1, &qvk.swap_chain, &metadata);
-}
-
 VkResult
 create_swapchain(void)
 {
@@ -874,8 +830,6 @@ create_swapchain(void)
 		Com_EPrintf("error creating swapchain\n");
 		return 1;
 	}
-
-	set_hdr_metadata();
 
 	vkGetSwapchainImagesKHR(qvk.device, qvk.swap_chain, &qvk.num_swap_chain_images, NULL);
 	assert(qvk.num_swap_chain_images);
@@ -1633,11 +1587,6 @@ init_vulkan(void)
 		LIST_EXTENSIONS_DEBUG
 	}
 
-	if(available_optional_device_extensions[OPT_EXT_VK_EXT_HDR_METADATA])
-	{
-		LIST_EXTENSIONS_HDR_METADATA
-	}
-
 #undef VK_EXTENSION_DO
 
 	Com_Printf("-----------------------\n");
@@ -1805,7 +1754,6 @@ destroy_vulkan(void)
 	LIST_EXTENSIONS_ACCEL_STRUCT
 	LIST_EXTENSIONS_RAY_PIPELINE
 	LIST_EXTENSIONS_DEBUG
-	LIST_EXTENSIONS_HDR_METADATA
 	LIST_EXTENSIONS_INSTANCE
 #undef VK_EXTENSION_DO
 
@@ -3677,8 +3625,7 @@ R_BeginFrame_RTX(void)
 	else if (hdr_changed && qvk.surf_is_hdr)
 	{
 		// The display's luminance targets changed without the HDR on/off
-		// state flipping: update the metadata and let the tone mapper adapt.
-		set_hdr_metadata();
+		// state flipping: let the tone mapper adapt.
 		vkpt_tone_mapping_request_reset();
 	}
 
