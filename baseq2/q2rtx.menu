@@ -94,14 +94,6 @@ begin resolution
     range -f "%.0f%%" "fixed resolution scale" viewsize 25 200 5
 end
 
-begin hdr
-    background #212F3CD0
-    style --compact
-    title "HDR Settings"
-    blank
-    range -f "%.0f%%" "Saturation adjustment" tm_hdr_saturation_scale 0 200 5
-end
-
 begin photomode
     background #212F3CD0
     style --compact
@@ -135,9 +127,9 @@ begin video
 
     ifeq vid_rtx 1
         action "resolution scaling options..." pushmenu resolution
-        action "HDR options..." pushmenu hdr
         blank
         range -f "%+.1f EV" "exposure bias (brightness)" tm_exposure_bias -5 0 0.1
+        range -f "%.0f%%" "Saturation adjustment" tm_hdr_saturation_scale 0 200 5
         range -p -f "%.0f%%" "contrast" tm_reinhard 0 1 0.1
 		range "texture LOD bias" pt_texture_lod_bias -2 2 0.5
         pairs "anti-aliasing" flt_taa "none" 0 "temporal AA" 1 "temporal upscaling" 2

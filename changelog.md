@@ -18,9 +18,8 @@
   * Removed the `vid_hdr`, `ui_hdr_nits` and `tm_hdr_peak_nits` console
     variables; the HDR luminance targets are detected from the display
     automatically now. Added `vid_sdr_only` to limit the output to SDR
-    (e.g. for performance reasons). The "Enable HDR" toggle and the
-    brightness sliders are gone from the HDR settings menu; the
-    saturation adjustment remains.
+    (e.g. for performance reasons). The HDR settings menu is gone; the
+    saturation adjustment moved into the video menu.
 
 ## 1.8.1
 
