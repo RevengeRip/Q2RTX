@@ -116,7 +116,9 @@ begin video
     background #212F3CD0
     style --compact
     banner m_banner_video
+    ifneq vid_renderers 1
 	pairs "renderer" vid_rtx opengl 0 rtx 1
+    endif
     values -s "use LEFT and RIGHT keys to select" "video mode" vid_fullscreen windowed $$vid_modelist
     values "fov scaling" cl_adjustfov vert- hor+
     pairs "full screen display" vid_display $vid_displaylist

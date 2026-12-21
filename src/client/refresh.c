@@ -30,6 +30,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 // Console variables that we need to access from this module
 cvar_t      *vid_rtx;
+cvar_t      *vid_renderers;
 cvar_t      *vid_geometry;
 cvar_t      *vid_modelist;
 cvar_t      *vid_fullscreen;
@@ -327,6 +328,16 @@ void CL_InitRefresh(void)
 		"0",
 #endif
 		CVAR_REFRESH | CVAR_ARCHIVE);
+
+	// Number of renderers compiled into this build. The video menu hides the
+	// renderer selector when there is only one (CVAR_ROM: fixed at build time).
+	vid_renderers = Cvar_Get("vid_renderers",
+#if REF_GL && REF_VKPT
+		"2",
+#else
+		"1",
+#endif
+		CVAR_ROM);
 
     cvar_t *vid_driver = Cvar_Get("vid_driver", "", CVAR_REFRESH);
     vid_driver->generator = vid_driver_g;

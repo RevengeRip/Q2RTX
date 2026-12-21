@@ -51,6 +51,7 @@ typedef struct {
 } vid_driver_t;
 
 extern cvar_t       *vid_rtx;
+extern cvar_t       *vid_renderers;
 extern cvar_t       *vid_geometry;
 extern cvar_t       *vid_modelist;
 extern cvar_t       *vid_fullscreen;
