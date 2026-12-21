@@ -34,8 +34,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "refresh/refresh.h"
 #include "system/system.h"
 #include "../res/q2pro.xbm"
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_vulkan.h>
+#include <SDL3/SDL.h>
 
 #ifdef _WINDOWS
 #include <ShellScalingAPI.h>
@@ -48,7 +47,7 @@ HMODULE h_ShCoreDLL = 0;
 static struct {
     SDL_Window      *window;
 #if REF_GL
-    SDL_GLContext   *context;
+    SDL_GLContext   context;
 #endif
     vidFlags_t      flags;
 
@@ -58,7 +57,7 @@ static struct {
     int             win_height;
 
     bool            wayland;
-    int             focus_hack;
+    SDL_WindowFlags focus_hack;
 } sdl;
 
 extern cvar_t* vid_display;
@@ -119,7 +118,7 @@ static void swap_buffers(void)
 
 static void swap_interval(int val)
 {
-    if (SDL_GL_SetSwapInterval(val) < 0)
+    if (!SDL_GL_SetSwapInterval(val))
         Com_EPrintf("Couldn't set swap interval %d: %s\n", val, SDL_GetError());
 }
 #endif
@@ -134,14 +133,12 @@ VIDEO
 
 static void mode_changed(void)
 {
+    SDL_WindowFlags flags;
+
     SDL_GetWindowSize(sdl.window, &sdl.win_width, &sdl.win_height);
+    SDL_GetWindowSizeInPixels(sdl.window, &sdl.width, &sdl.height);
 
-    Uint32 flags = SDL_GetWindowFlags(sdl.window);
-    if (flags & SDL_WINDOW_VULKAN)
-        SDL_Vulkan_GetDrawableSize(sdl.window, &sdl.width, &sdl.height);
-    else
-        SDL_GL_GetDrawableSize(sdl.window, &sdl.width, &sdl.height);
-
+    flags = SDL_GetWindowFlags(sdl.window);
     if (flags & SDL_WINDOW_FULLSCREEN)
         sdl.flags |= QVF_FULLSCREEN;
     else
@@ -151,48 +148,74 @@ static void mode_changed(void)
     SCR_ModeChanged();
 }
 
+// returns the display instance ID for the given display index, or 0
+static SDL_DisplayID get_display_id(int index)
+{
+    SDL_DisplayID displayID = 0;
+    SDL_DisplayID *displays = SDL_GetDisplays(NULL);
+    int i;
+
+    if (!displays)
+        return 0;
+
+    for (i = 0; displays[i]; i++) {
+        if (i == index) {
+            displayID = displays[i];
+            break;
+        }
+    }
+
+    SDL_free(displays);
+
+    return displayID;
+}
+
 static void set_mode(void)
 {
-    Uint32 flags;
     vrect_t rc;
     int freq;
 
     if (vid_fullscreen->integer) {
+        SDL_DisplayMode *mode = NULL;
+        SDL_DisplayMode fullscreen_mode;
+        SDL_DisplayID display = get_display_id(vid_display->integer);
+
         // move the window onto the selected display
-        SDL_Rect display_bounds;
-        SDL_GetDisplayBounds(vid_display->integer, &display_bounds);
-        SDL_SetWindowPosition(sdl.window, display_bounds.x, display_bounds.y);
+        {
+            SDL_Rect display_bounds;
+            SDL_GetDisplayBounds(display, &display_bounds);
+            SDL_SetWindowPosition(sdl.window, display_bounds.x, display_bounds.y);
+        }
 
         if (VID_GetFullscreen(&rc, &freq, NULL)) {
-            SDL_DisplayMode mode = {
-                .format         = SDL_PIXELFORMAT_UNKNOWN,
-                .w              = rc.width,
-                .h              = rc.height,
-                .refresh_rate   = freq,
-                .driverdata     = NULL
-            };
-            SDL_SetWindowDisplayMode(sdl.window, &mode);
-            flags = SDL_WINDOW_FULLSCREEN;
-        } else {
-            flags = SDL_WINDOW_FULLSCREEN_DESKTOP;
+            // exclusive fullscreen at the selected mode
+            memset(&fullscreen_mode, 0, sizeof(fullscreen_mode));
+            fullscreen_mode.format = SDL_PIXELFORMAT_UNKNOWN;
+            fullscreen_mode.w = rc.width;
+            fullscreen_mode.h = rc.height;
+            fullscreen_mode.refresh_rate = (float)freq;
+            mode = &fullscreen_mode;
         }
+
+        // NULL mode means borderless fullscreen at desktop resolution
+        SDL_SetWindowFullscreenMode(sdl.window, mode);
+        SDL_SetWindowFullscreen(sdl.window, true);
     } else {
         if (VID_GetGeometry(&rc)) {
             SDL_SetWindowSize(sdl.window, rc.width, rc.height);
             SDL_SetWindowPosition(sdl.window, rc.x, rc.y);
         }
-        flags = 0;
+        SDL_SetWindowFullscreen(sdl.window, false);
     }
 
-    SDL_SetWindowFullscreen(sdl.window, flags);
     mode_changed();
 }
 
 static void fatal_shutdown(void)
 {
-    SDL_SetWindowGrab(sdl.window, SDL_FALSE);
-    SDL_SetRelativeMouseMode(SDL_FALSE);
-    SDL_ShowCursor(SDL_ENABLE);
+    SDL_SetWindowMouseGrab(sdl.window, false);
+    SDL_SetWindowRelativeMouseMode(sdl.window, false);
+    SDL_ShowCursor();
     SDL_Quit();
 }
 
@@ -210,39 +233,32 @@ static void set_clipboard_data(const char *data)
     SDL_SetClipboardText(data);
 }
 
-static void update_gamma(const byte *table)
-{
-    Uint16 ramp[256];
-    int i;
-
-    if (sdl.flags & QVF_GAMMARAMP) {
-        for (i = 0; i < 256; i++) {
-            ramp[i] = table[i] << 8;
-        }
-        SDL_SetWindowGammaRamp(sdl.window, ramp, ramp, ramp);
-    }
-}
-
-static int my_event_filter(void *userdata, SDL_Event *event)
+static bool my_event_filter(void *userdata, SDL_Event *event)
 {
     // SDL uses relative time, we need absolute
     event->common.timestamp = Sys_Milliseconds();
-    return 1;
+    return true;
 }
 
 static void VID_GetDisplayList(void)
 {
-    int num_displays = SDL_GetNumVideoDisplays();
+    SDL_DisplayID *displays = SDL_GetDisplays(NULL);
+    int num_displays = 0;
     int string_size = 0;
     int max_display_name_length = 0;
 
+    if (displays) {
+        while (displays[num_displays])
+            num_displays++;
+    }
+
     for (int display = 0; display < num_displays; display++)
     {
-        int len = strlen(SDL_GetDisplayName(display));
+        int len = strlen(SDL_GetDisplayName(displays[display]));
         max_display_name_length = max(max_display_name_length, len);
         string_size += 12 + len;
     }
-    
+
     string_size += 1;
     max_display_name_length += 1;
 
@@ -252,7 +268,7 @@ static void VID_GetDisplayList(void)
 
     for (int display = 0; display < num_displays; display++)
     {
-        Q_strlcpy(display_name, SDL_GetDisplayName(display), max_display_name_length);
+        Q_strlcpy(display_name, SDL_GetDisplayName(displays[display]), max_display_name_length);
 
         // remove quotes from the display name to avoid weird parsing errors later
         for (char* p = display_name; *p; p++)
@@ -272,36 +288,51 @@ static void VID_GetDisplayList(void)
 
     Z_Free(display_list);
     Z_Free(display_name);
+
+    SDL_free(displays);
 }
 
 static char *get_mode_list(void)
 {
-    SDL_DisplayMode mode;
+    int num_displays;
+    SDL_DisplayID *displays = SDL_GetDisplays(&num_displays);
+    SDL_DisplayID displayID = 0;
+    SDL_DisplayMode **modes;
     size_t size, len;
     char *buf;
     int i, num_modes;
 
-    Cvar_ClampInteger(vid_display, 0, SDL_GetNumVideoDisplays() - 1);
+    if (displays) {
+        Cvar_ClampInteger(vid_display, 0, num_displays - 1);
+        if (vid_display->integer < num_displays)
+            displayID = displays[vid_display->integer];
+        SDL_free(displays);
+    }
 
     VID_GetDisplayList();
 
-    num_modes = SDL_GetNumDisplayModes(vid_display->integer);
-    if (num_modes < 1)
+    num_modes = 0;
+    modes = SDL_GetFullscreenDisplayModes(displayID, &num_modes);
+    if (!modes || num_modes < 1) {
+        if (modes)
+            SDL_free(modes);
         return Z_CopyString(VID_MODELIST);
+    }
 
     size = 8 + num_modes * 32 + 1;
     buf = Z_Malloc(size);
 
     len = Q_strlcpy(buf, "desktop ", size);
     for (i = 0; i < num_modes; i++) {
-        if (SDL_GetDisplayMode(vid_display->integer, i, &mode) < 0)
-            break;
-        if (mode.refresh_rate == 0)
+        SDL_DisplayMode *mode = modes[i];
+        if (mode->refresh_rate == 0)
             continue;
         len += Q_scnprintf(buf + len, size - len, "%dx%d@%d ",
-                           mode.w, mode.h, mode.refresh_rate);
+                           mode->w, mode->h, (int)mode->refresh_rate);
     }
     buf[len - 1] = 0;
+
+    SDL_free(modes);
 
     return buf;
 }
@@ -322,7 +353,7 @@ static void sdl_shutdown(void)
 {
 #if REF_GL
     if (sdl.context)
-        SDL_GL_DeleteContext(sdl.context);
+        SDL_GL_DestroyContext(sdl.context);
 #endif
 
     if (sdl.window)
@@ -334,10 +365,11 @@ static void sdl_shutdown(void)
 
 static bool init(graphics_api_t api)
 {
-	Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+	Uint64 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	vrect_t rc;
+	bool have_position = false;
 
-    if (SDL_InitSubSystem(SDL_INIT_VIDEO) == -1) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         Com_EPrintf("Couldn't initialize SDL video: %s\n", SDL_GetError());
         return false;
     }
@@ -345,7 +377,7 @@ static bool init(graphics_api_t api)
 #if REF_GL
 	if (api == GAPI_OPENGL)
 	{
-    	set_gl_attributes();
+		set_gl_attributes();
 
 		flags |= SDL_WINDOW_OPENGL;
 	}
@@ -356,6 +388,8 @@ static bool init(graphics_api_t api)
 	if (!VID_GetGeometry(&rc)) {
 		rc.x = SDL_WINDOWPOS_UNDEFINED;
 		rc.y = SDL_WINDOWPOS_UNDEFINED;
+	} else {
+		have_position = true;
 	}
 
 	if (api == GAPI_VULKAN)
@@ -363,11 +397,14 @@ static bool init(graphics_api_t api)
 		flags |= SDL_WINDOW_VULKAN;
 	}
 
-	sdl.window = SDL_CreateWindow(PRODUCT, rc.x, rc.y, rc.width, rc.height, flags);
+	sdl.window = SDL_CreateWindow(PRODUCT, rc.width, rc.height, flags);
     if (!sdl.window) {
         Com_EPrintf("Couldn't create SDL window: %s\n", SDL_GetError());
         goto fail;
     }
+
+    if (have_position)
+        SDL_SetWindowPosition(sdl.window, rc.x, rc.y);
 
     SDL_SetWindowMinimumSize(sdl.window, 320, 240);
 
@@ -384,10 +421,13 @@ static bool init(graphics_api_t api)
 		}
 	}
 
-    SDL_Surface *icon = SDL_CreateRGBSurfaceFrom(icon_rgb, q2icon_width, q2icon_height, 32, q2icon_width * sizeof(uint32_t), 0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000);
+    SDL_Surface *icon = SDL_CreateSurfaceFrom(q2icon_width, q2icon_height,
+                                              SDL_PIXELFORMAT_ARGB8888,
+                                              icon_rgb,
+                                              q2icon_width * sizeof(uint32_t));
     if (icon) {
         SDL_SetWindowIcon(sdl.window, icon);
-        SDL_FreeSurface(icon);
+        SDL_DestroySurface(icon);
     }
 
 #if REF_GL
@@ -404,16 +444,9 @@ static bool init(graphics_api_t api)
 
     cvar_t *vid_hwgamma = Cvar_Get("vid_hwgamma", "0", CVAR_REFRESH);
     if (vid_hwgamma->integer) {
-        Uint16  gamma[3][256];
-
-        if (SDL_GetWindowGammaRamp(sdl.window, gamma[0], gamma[1], gamma[2]) == 0 &&
-            SDL_SetWindowGammaRamp(sdl.window, gamma[0], gamma[1], gamma[2]) == 0) {
-            Com_Printf("...enabling hardware gamma\n");
-            sdl.flags |= QVF_GAMMARAMP;
-        } else {
-            Com_Printf("...hardware gamma not supported\n");
-            Cvar_Reset(vid_hwgamma);
-        }
+        // SDL3 removed hardware gamma control
+        Com_Printf("...hardware gamma not supported\n");
+        Cvar_Reset(vid_hwgamma);
     }
 
     Com_Printf("Using SDL video driver: %s\n", SDL_GetCurrentVideoDriver());
@@ -438,32 +471,32 @@ EVENTS
 
 static void window_event(SDL_WindowEvent *event)
 {
-    Uint32 flags = SDL_GetWindowFlags(sdl.window);
+    SDL_WindowFlags flags = SDL_GetWindowFlags(sdl.window);
     active_t active;
     vrect_t rc;
 
     // wayland doesn't set SDL_WINDOW_*_FOCUS flags
     if (sdl.wayland) {
-        switch (event->event) {
-        case SDL_WINDOWEVENT_FOCUS_GAINED:
+        switch (event->type) {
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
             sdl.focus_hack = SDL_WINDOW_INPUT_FOCUS;
             break;
-        case SDL_WINDOWEVENT_FOCUS_LOST:
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
             sdl.focus_hack = 0;
             break;
         }
         flags |= sdl.focus_hack;
     }
 
-    switch (event->event) {
-    case SDL_WINDOWEVENT_MINIMIZED:
-    case SDL_WINDOWEVENT_RESTORED:
-    case SDL_WINDOWEVENT_ENTER:
-    case SDL_WINDOWEVENT_LEAVE:
-    case SDL_WINDOWEVENT_FOCUS_GAINED:
-    case SDL_WINDOWEVENT_FOCUS_LOST:
-    case SDL_WINDOWEVENT_SHOWN:
-    case SDL_WINDOWEVENT_HIDDEN:
+    switch (event->type) {
+    case SDL_EVENT_WINDOW_MINIMIZED:
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WINDOW_SHOWN:
+    case SDL_EVENT_WINDOW_HIDDEN:
         if (flags & (SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MOUSE_FOCUS)) {
             active = ACT_ACTIVATED;
         } else if (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) {
@@ -474,7 +507,7 @@ static void window_event(SDL_WindowEvent *event)
         CL_Activate(active);
         break;
 
-    case SDL_WINDOWEVENT_MOVED:
+    case SDL_EVENT_WINDOW_MOVED:
         if (!(flags & SDL_WINDOW_FULLSCREEN)) {
             SDL_GetWindowSize(sdl.window, &rc.width, &rc.height);
             rc.x = event->data1;
@@ -483,7 +516,7 @@ static void window_event(SDL_WindowEvent *event)
         }
         break;
 
-    case SDL_WINDOWEVENT_RESIZED:
+    case SDL_EVENT_WINDOW_RESIZED:
         if (!(flags & SDL_WINDOW_FULLSCREEN)) {
             SDL_GetWindowPosition(sdl.window, &rc.x, &rc.y);
             rc.width = event->data1;
@@ -491,6 +524,9 @@ static void window_event(SDL_WindowEvent *event)
             VID_SetGeometry(&rc);
         }
         mode_changed();
+        break;
+
+    default:
         break;
     }
 }
@@ -505,7 +541,7 @@ static const byte scantokey2[] = {
 
 static void key_event(SDL_KeyboardEvent *event)
 {
-    unsigned key = event->keysym.scancode;
+    unsigned key = event->scancode;
 
     if (key < q_countof(scantokey))
         key = scantokey[key];
@@ -515,11 +551,11 @@ static void key_event(SDL_KeyboardEvent *event)
         key = 0;
 
     if (!key) {
-        Com_DPrintf("%s: unknown scancode %d\n", __func__, event->keysym.scancode);
+        Com_DPrintf("%s: unknown scancode %d\n", __func__, event->scancode);
         return;
     }
 
-    Key_Event2(key, event->state, event->timestamp);
+    Key_Event2(key, event->down, event->timestamp);
 }
 
 static void mouse_button_event(SDL_MouseButtonEvent *event)
@@ -547,7 +583,7 @@ static void mouse_button_event(SDL_MouseButtonEvent *event)
         return;
     }
 
-    Key_Event(key, event->state, event->timestamp);
+    Key_Event(key, event->down, event->timestamp);
 }
 
 static void mouse_wheel_event(SDL_MouseWheelEvent *event)
@@ -575,26 +611,35 @@ static void pump_events(void)
 
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
-        case SDL_QUIT:
+        case SDL_EVENT_QUIT:
             Com_Quit(NULL, ERR_DISCONNECT);
             break;
-        case SDL_WINDOWEVENT:
+        case SDL_EVENT_WINDOW_SHOWN:
+        case SDL_EVENT_WINDOW_HIDDEN:
+        case SDL_EVENT_WINDOW_MOUSE_ENTER:
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+        case SDL_EVENT_WINDOW_MINIMIZED:
+        case SDL_EVENT_WINDOW_RESTORED:
+        case SDL_EVENT_WINDOW_MOVED:
+        case SDL_EVENT_WINDOW_RESIZED:
             window_event(&event.window);
             break;
-        case SDL_KEYDOWN:
-        case SDL_KEYUP:
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
             key_event(&event.key);
             break;
-        case SDL_MOUSEMOTION:
+        case SDL_EVENT_MOUSE_MOTION:
             if (sdl.win_width && sdl.win_height)
-                UI_MouseEvent(event.motion.x * sdl.width / sdl.win_width,
-                              event.motion.y * sdl.height / sdl.win_height);
+                UI_MouseEvent((int)(event.motion.x * sdl.width / sdl.win_width),
+                              (int)(event.motion.y * sdl.height / sdl.win_height));
             break;
-        case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
             mouse_button_event(&event.button);
             break;
-        case SDL_MOUSEWHEEL:
+        case SDL_EVENT_MOUSE_WHEEL:
             mouse_wheel_event(&event.wheel);
             break;
         }
@@ -611,24 +656,28 @@ MOUSE
 
 static bool get_mouse_motion(int *dx, int *dy)
 {
-    if (!SDL_GetRelativeMouseMode()) {
+    float x, y;
+
+    if (!SDL_GetWindowRelativeMouseMode(sdl.window)) {
         return false;
     }
-    SDL_GetRelativeMouseState(dx, dy);
+    SDL_GetRelativeMouseState(&x, &y);
+    *dx = (int)x;
+    *dy = (int)y;
     return true;
 }
 
 static void warp_mouse(int x, int y)
 {
-    SDL_WarpMouseInWindow(sdl.window, x, y);
+    SDL_WarpMouseInWindow(sdl.window, (float)x, (float)y);
     SDL_GetRelativeMouseState(NULL, NULL);
 }
 
 static void shutdown_mouse(void)
 {
-    SDL_SetWindowGrab(sdl.window, SDL_FALSE);
-    SDL_SetRelativeMouseMode(SDL_FALSE);
-    SDL_ShowCursor(SDL_ENABLE);
+    SDL_SetWindowMouseGrab(sdl.window, false);
+    SDL_SetWindowRelativeMouseMode(sdl.window, false);
+    SDL_ShowCursor();
 }
 
 static bool init_mouse(void)
@@ -643,10 +692,13 @@ static bool init_mouse(void)
 
 static void grab_mouse(bool grab)
 {
-    SDL_SetWindowGrab(sdl.window, grab);
-    SDL_SetRelativeMouseMode(grab && !(Key_GetDest() & KEY_MENU));
+    SDL_SetWindowMouseGrab(sdl.window, grab);
+    SDL_SetWindowRelativeMouseMode(sdl.window, grab && !(Key_GetDest() & KEY_MENU));
     SDL_GetRelativeMouseState(NULL, NULL);
-    SDL_ShowCursor(!(sdl.flags & QVF_FULLSCREEN));
+    if (sdl.flags & QVF_FULLSCREEN)
+        SDL_HideCursor();
+    else
+        SDL_ShowCursor();
 }
 
 static bool probe(void)
@@ -666,7 +718,6 @@ const vid_driver_t vid_sdl = {
     .get_mode_list = get_mode_list,
     .get_dpi_scale = get_dpi_scale,
     .set_mode = set_mode,
-    .update_gamma = update_gamma,
 
 #if REF_GL
     .get_proc_addr = get_proc_addr,

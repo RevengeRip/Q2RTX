@@ -562,11 +562,8 @@ ENDIF()
 TARGET_INCLUDE_DIRECTORIES(server PRIVATE ../inc)
 
 if(TARGET client)
-    if (USE_SYSTEM_SDL2)
-        TARGET_LINK_LIBRARIES(client SDL2)
-    else()
-        TARGET_LINK_LIBRARIES(client SDL2main SDL2-static)
-    endif()
+    # the SDL3 interface target resolves to the system or bundled SDL3
+    TARGET_LINK_LIBRARIES(client SDL3)
 endif()
 
 TARGET_LINK_LIBRARIES(server z)

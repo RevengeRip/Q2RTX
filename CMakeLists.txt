@@ -44,7 +44,7 @@ OPTION(CONFIG_BUILD_SHADER_DEBUG_INFO "Build shaders with debug info" OFF)
 OPTION(USE_SYSTEM_ZLIB "Prefer system ZLIB instead of the bundled one" OFF)
 OPTION(USE_SYSTEM_OPENAL "Prefer system OpenAL Soft instead of the bundled one" OFF)
 OPTION(USE_SYSTEM_CURL "Prefer system cURL instead of the bundled one" OFF)
-OPTION(USE_SYSTEM_SDL2 "Prefer system SDL2 instead of the bundled one" OFF)
+OPTION(USE_SYSTEM_SDL3 "Prefer system SDL3 instead of the bundled one" OFF)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 # use dynamic zlib for steam runtime
@@ -101,7 +101,7 @@ ELSEIF(CMAKE_SYSTEM_PROCESSOR STREQUAL "AMD64" OR CMAKE_SYSTEM_PROCESSOR STREQUA
 ENDIF()
 
 # Work around CMAKE_INSTALL_PREFIX being a relative directory when using -B
-# on Windows, which in turn trips up 'file(RELATIVE_PATH ...)' used in SDL2
+# on Windows, which in turn trips up 'file(RELATIVE_PATH ...)' used in SDL3
 set(CMAKE_INSTALL_PREFIX ${CMAKE_CURRENT_BINARY_DIR}/extern/install)
 
 add_subdirectory(extern)

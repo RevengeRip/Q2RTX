@@ -1,5 +1,11 @@
 # Quake II RTX Change Log
 
+## Unreleased
+
+**Misc Improvements:**
+
+  * Ported from SDL2 to SDL3
+
 ## 1.8.1
 
 **New Features:**

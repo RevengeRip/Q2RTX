@@ -40,35 +40,27 @@ if(CONFIG_BUILD_GLSLANG)
 endif()
 
 #
-# SDL 2
+# SDL 3
 #
 
 # On a 32-bit target, only the server is built, and it doesn't need SDL
 if (IS_64_BIT)
-  if (USE_SYSTEM_SDL2)
-      find_package(SDL2 REQUIRED)
+  if (USE_SYSTEM_SDL3)
+      find_package(SDL3 REQUIRED)
 
-      add_library(SDL2 INTERFACE IMPORTED GLOBAL)
-      target_link_libraries(SDL2 INTERFACE SDL2::SDL2)
+      add_library(SDL3 INTERFACE IMPORTED GLOBAL)
+      target_link_libraries(SDL3 INTERFACE SDL3::SDL3)
     else()
       option(SDL_SHARED "" OFF)
       option(SDL_STATIC "" ON)
-      option(SDL_SHARED_ENABLED_BY_DEFAULT OFF)
-      option(SDL_TEST OFF)
+      option(SDL_TEST_LIBRARY "" OFF)
 
-      if (CONFIG_LINUX_STEAM_RUNTIME_SUPPORT)
-          option(INPUT_TSLIB OFF)
-      endif()
+      add_subdirectory(SDL3)
 
-      add_subdirectory(SDL2)
+      set_target_properties(SDL3-static PROPERTIES FOLDER extern)
 
-      set_target_properties(SDL2main PROPERTIES FOLDER extern)
-      set_target_properties(SDL2-static PROPERTIES FOLDER extern)
-      set_target_properties(uninstall PROPERTIES FOLDER extern)
-      set_target_properties(sdl_headers_copy PROPERTIES FOLDER extern)
-
-      add_library(SDL2 INTERFACE IMPORTED GLOBAL)
-      target_link_libraries(SDL2 INTERFACE SDL2main SDL2-static)
+      add_library(SDL3 INTERFACE IMPORTED GLOBAL)
+      target_link_libraries(SDL3 INTERFACE SDL3-static)
     endif()
 endif()
 

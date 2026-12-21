@@ -40,9 +40,12 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <errno.h>
 
 #if USE_CLIENT
-#include <SDL2/SDL_video.h>
-#include <SDL2/SDL_messagebox.h>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL_video.h>
+#include <SDL3/SDL_messagebox.h>
+#include <SDL3/SDL.h>
+
+// on Windows, SDL provides the entry point that calls main()
+#include <SDL3/SDL_main.h>
 
 extern SDL_Window *get_sdl_window(void);
 

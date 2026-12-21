@@ -118,7 +118,7 @@ Note: Linux ppc64le is also known to work though not officially supported.
 
 * [zlib](https://github.com/madler/zlib)
 * [curl](https://github.com/curl/curl)
-* [SDL2](https://github.com/spurious/SDL-mirror)
+* [SDL3](https://github.com/libsdl-org/SDL)
 * [stb](https://github.com/nothings/stb)
 * [tinyobjloader-c](https://github.com/syoyo/tinyobjloader-c)
 * [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers)
