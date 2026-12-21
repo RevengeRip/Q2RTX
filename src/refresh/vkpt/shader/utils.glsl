@@ -217,17 +217,6 @@ rec709_to_rec2020(vec3 c)
     return rec709_to_rec2020_mat * c;
 }
 
-/* Inverse of the BT.2087 matrix above: linear Rec.2020 -> linear Rec.709 */
-vec3
-rec2020_to_rec709(vec3 c)
-{
-    const mat3 rec2020_to_rec709_mat = mat3(
-         1.6604910, -0.1245505, -0.0181507,
-        -0.5876411,  1.1328999, -0.1005789,
-        -0.0728499, -0.0083494,  1.1187296);
-    return rec2020_to_rec709_mat * c;
-}
-
 /* Final display transform for the HDR10 PQ swapchain path
  * (VK_FORMAT_A2B10G10R10_UNORM_PACK32 + VK_COLOR_SPACE_HDR10_ST2084_EXT):
  * tone-mapped linear scRGB color (1.0 = 80 nits, Rec.709 primaries) is
@@ -238,14 +227,9 @@ scrgb_to_hdr10_pq(vec3 c)
     /* scRGB defines 1.0 as 80 nits. pq_encode() takes absolute luminance in
      * nits and normalizes by 10000 nits internally, so scale by 80 here
      * (NB: do NOT pre-divide by PQ_MAX_NITS as well -- that would apply the
-     * 10000-nit normalization twice).
-     *
-     * The primaries conversion happens BEFORE clamping to non-negative: the
-     * saturation slider above 100% intentionally produces colors outside
-     * the Rec.709 gamut (negative channels in Rec.709 encoding) that are
-     * valid in Rec.2020; clamping in Rec.2020 space afterwards keeps them. */
-    vec3 l_nits = c * 80.0;
-    return pq_encode(max(rec709_to_rec2020(l_nits), vec3(0.0)));
+     * 10000-nit normalization twice). */
+    vec3 l_nits = max(c, vec3(0.0)) * 80.0;
+    return pq_encode(rec709_to_rec2020(l_nits));
 }
 
 vec3
@@ -313,54 +297,6 @@ vec3 apply_saturation_scale(in vec3 color, in float saturation_scale)
     vec3 base_gray = vec3(lum);
     vec3 d = color - base_gray;
     return max(base_gray + d * saturation_scale, vec3(0));
-}
-
-/* Saturation adjustment with Rec.2020 gamut expansion.
- *
- * color: linear-light Rec.709. saturation_scale: 1.0 = neutral.
- *   scale <= 1: classic luminance-preserving desaturation.
- *   scale >  1: each color's chroma is amplified at constant luminance
- *     toward the Rec.2020 gamut boundary, reaching the boundary at scale
- *     2.0 -- i.e. settings above 100% use more of the Rec.2020 color
- *     space instead of clipping channels.
- *
- * The expansion is computed in linear Rec.2020, where the Rec.2020 gamut
- * is exactly the positive octant (a channel reaching zero means the gamut
- * boundary), so no color is clipped during the expansion. Results outside
- * the Rec.709 gamut (negative channels in Rec.709 encoding) are
- * intentional: the HDR10 display transform maps them back into Rec.2020,
- * and on Rec.709-only outputs they clip as any oversaturated color would. */
-vec3 apply_saturation_scale_gamut(in vec3 color, in float saturation_scale)
-{
-    if (saturation_scale <= 1.0)
-        return apply_saturation_scale(color, saturation_scale);
-
-    const float t = clamp(saturation_scale - 1.0, 0.0, 1.0);
-
-    // Appearance-preserving re-encode to linear Rec.2020 (ITU-R BT.2087)
-    const vec3 c2020 = max(rec709_to_rec2020(color), vec3(0.0));
-
-    // Decompose into luminance + chroma deviation from equal-luminance gray
-    const vec3 lum2020 = vec3(0.2627, 0.6780, 0.0593);
-    const float y = dot(c2020, lum2020);
-    const vec3 chroma = c2020 - vec3(y);
-
-    // Largest chroma scale that keeps all Rec.2020 channels >= 0.
-    // Colors very close to gray have their boundary arbitrarily far away;
-    // treat them as unbounded and let the cap below limit them (this also
-    // prevents fp rounding noise in ~zero chroma from being amplified).
-    const float neg = max(-chroma.x, max(-chroma.y, -chroma.z));
-    const float s_boundary = (neg > 1e-5) ? y / neg : 1e9;
-
-    // Move the chroma a fraction t of the way toward the Rec.2020 boundary.
-    // The cap limits near-gray/near-white colors (whose boundary is far
-    // away) to a bounded chroma amplification; visibly colorful colors all
-    // have s_boundary well below the cap and reach the true boundary.
-    const float s = min(mix(1.0, s_boundary, t), 8.0);
-    const vec3 expanded = vec3(y) + chroma * s;
-
-    // Back to linear Rec.709 encoding for the rest of the pipeline
-    return rec2020_to_rec709(expanded);
 }
 
 /* Construct an orthonormal basis from normal

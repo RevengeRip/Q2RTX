@@ -55,10 +55,7 @@ main()
 	}
 	if(spec_tone_mapping_hdr != 0) {
 		c.rgb *= hdr_color_scale;
-		// Same gamut-aware saturation adjustment as the 3D scene (see
-		// tone_mapping_apply.comp): >100% expands toward the Rec.2020
-		// gamut; the HDR10 PQ path below maps it back into Rec.2020.
-		c.rgb = apply_saturation_scale_gamut(c.rgb, tm_hdr_saturation_scale * 0.01);
+		c.rgb = apply_saturation_scale(c.rgb, tm_hdr_saturation_scale * 0.01);
 	}
 	if(spec_tone_mapping_hdr == 2) {
 		// HDR10 swapchain: convert tone-mapped linear scRGB color (1.0 = 80

@@ -216,11 +216,7 @@ void main()
         float color_scale = mix(nits_factor, min(nits_factor, nits_factor_ui), global_ubo.tonemap_hdr_clamp_strength); // clamps color in menu mode, ensures it's legible
         mapped_color *= color_scale;
 
-        // Saturation adjustment; above 100% this expands each color's chroma
-        // toward the Rec.2020 gamut boundary (200% = full Rec.2020 gamut)
-        // instead of clipping channels. Out-of-Rec.709-gamut results are
-        // mapped back into Rec.2020 by the HDR10 display transform.
-        mapped_color.rgb = apply_saturation_scale_gamut(mapped_color.rgb, global_ubo.tm_hdr_saturation_scale * 0.01);
+        mapped_color.rgb = apply_saturation_scale(mapped_color.rgb, global_ubo.tm_hdr_saturation_scale * 0.01);
     }
 
     // Show tonemapping curve if enabled:
