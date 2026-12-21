@@ -170,6 +170,12 @@ Note: Linux ppc64le is also known to work though not officially supported.
      it falls back to the working directory, which supports running portably
      from an extracted tree.
 
+      For the regular Quake 2 layout, with the executables next to the game
+      data instead of the `bin` + `share` split, configure with
+      `-DCONFIG_FLAT_INSTALL=ON`: everything then lands directly in the prefix
+      (`<prefix>/q2rtx`, `<prefix>/q2rtxded`, `<prefix>/baseq2`, ...), and the
+      engine locates its data next to the executable for that layout as well.
+
 ## Music Playback Support
 
 Quake II RTX supports music playback from OGG files, if they can be located. To enable music playback, copy the CD tracks into a `music` folder either next to the executable, or inside the game directory, such as `baseq2/music`. The files should use one of these two naming schemes:

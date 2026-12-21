@@ -27,6 +27,10 @@
     regardless of the working directory. Previously only `/usr/share/quake2rtx`
     and the working directory were checked, so installs to other prefixes
     failed to find the shaders and game module.
+  * Added `CONFIG_FLAT_INSTALL` for the regular Quake 2 install layout: the
+    executables are installed next to `baseq2/` in the install prefix instead
+    of under `bin/` + `share/`, and the engine locates the data directory next
+    to the executable for that layout as well.
   * The renderer selector in the video menu is hidden when only one
     renderer is compiled into the build (the read-only `vid_renderers`
     cvar reports how many are available).

@@ -218,9 +218,11 @@ Sys_FindInstalledBasedir
 
 Resolve the game's data directory relative to the executable's own location,
 so that an install to any prefix (e.g. /usr/local) is found regardless of the
-current working directory. The executable lives in <prefix>/bin and its data
-in <prefix>/share/quake2rtx, i.e. at ../share/quake2rtx relative to the
-executable. Returns true and stores a normalized absolute path in buf on
+current working directory. A default install puts the executable in
+<prefix>/bin and its data in <prefix>/share/quake2rtx, i.e. at
+../share/quake2rtx relative to the executable; a flat install (built with
+CONFIG_FLAT_INSTALL=ON) puts the executables next to baseq2/ in the install
+directory itself. Returns true and stores a normalized absolute path in buf on
 success; buf must be at least PATH_MAX bytes.
 =================
 */
@@ -229,9 +231,11 @@ static bool Sys_FindInstalledBasedir(char *buf, size_t buflen)
     char exePath[PATH_MAX];
     char candidate[PATH_MAX];
     char gameDir[PATH_MAX];
+    static const char *const formats[] = { "%s/../share/quake2rtx", "%s" };
     char *slash;
     DIR *dir;
     ssize_t len;
+    int i;
 
     if (buflen < PATH_MAX)
         return false;
@@ -248,22 +252,28 @@ static bool Sys_FindInstalledBasedir(char *buf, size_t buflen)
         return false;
     *slash = '\0';
 
-    if (snprintf(candidate, sizeof(candidate), "%s/../share/quake2rtx", exePath)
-            >= (int)sizeof(candidate))
-        return false;
+    // Try the default install layout first, then the flat one.
+    for (i = 0; i < (int)(sizeof(formats) / sizeof(formats[0])); i++) {
+        if (snprintf(candidate, sizeof(candidate), formats[i], exePath)
+                >= (int)sizeof(candidate))
+            continue;
 
-    // A valid data directory contains the baseq2 game directory.
-    if (snprintf(gameDir, sizeof(gameDir), "%s/" BASEGAME, candidate)
-            >= (int)sizeof(gameDir))
-        return false;
+        // A valid data directory contains the baseq2 game directory.
+        if (snprintf(gameDir, sizeof(gameDir), "%s/" BASEGAME, candidate)
+                >= (int)sizeof(gameDir))
+            continue;
 
-    dir = opendir(gameDir);
-    if (!dir)
-        return false;
-    closedir(dir);
+        dir = opendir(gameDir);
+        if (!dir)
+            continue;
+        closedir(dir);
 
-    // Normalize away the ".." component into the caller's buffer.
-    return realpath(candidate, buf) != NULL;
+        // Normalize away the ".." component into the caller's buffer.
+        if (realpath(candidate, buf) != NULL)
+            return true;
+    }
+
+    return false;
 }
 
 /*
@@ -295,8 +305,9 @@ void Sys_Init(void)
         closedir(dir_hnd);
     } else if (!Sys_FindInstalledBasedir(baseDirectory, sizeof(baseDirectory))) {
         // Not a /usr install: try the data directory relative to the
-        // executable (works for any install prefix, e.g. /usr/local),
-        // then fall back to the working directory.
+        // executable (works for any install prefix, e.g. /usr/local, and for
+        // a flat install with baseq2/ next to the executable), then fall back
+        // to the working directory.
         getcwd(baseDirectory, PATH_MAX);
     }
 

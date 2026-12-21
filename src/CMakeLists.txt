@@ -646,27 +646,45 @@ ENDIF()
 # Standard install (used when the Linux packaging / DEB support is disabled).
 #
 # Assembles a complete, runnable game tree under the configured install prefix
-# (honours -DCMAKE_INSTALL_PREFIX):
+# (honours -DCMAKE_INSTALL_PREFIX). Two layouts are available:
 #
-#   <prefix>/bin/q2rtx               client executable
-#   <prefix>/bin/q2rtxded            dedicated server executable
-#   <prefix>/share/quake2rtx/baseq2  game data, compiled shaders, game module
-#   <prefix>/share/quake2rtx/*       legal / info files
+# * Default (bin/ + share/, FHS-style):
+#
+#     <prefix>/bin/q2rtx               client executable
+#     <prefix>/bin/q2rtxded            dedicated server executable
+#     <prefix>/share/quake2rtx/baseq2  game data, compiled shaders, game module
+#     <prefix>/share/quake2rtx/*       legal / info files
+#
+# * Flat (CONFIG_FLAT_INSTALL=ON), the regular Quake 2 layout with the
+#   executables next to the game data:
+#
+#     <prefix>/q2rtx                   client executable
+#     <prefix>/q2rtxded                dedicated server executable
+#     <prefix>/baseq2                  game data, compiled shaders, game module
+#     <prefix>/*                       legal / info files
 #
 # The engine resolves its data through the filesystem search path
 # "<basedir>/baseq2", where <basedir> is the absolute path /usr/share/quake2rtx
-# when it exists (a default /usr prefix install) and the working directory
-# otherwise. The game module is loaded from "<libdir>/baseq2/game<CPU>.so" with
-# <libdir> == <basedir>. All of those land under share/quake2rtx above.
+# when it exists, otherwise the data directory relative to the executable
+# (../share/quake2rtx for the default layout, the executable's own directory
+# for the flat one), and the working directory otherwise. The game module is
+# loaded from "<libdir>/baseq2/game<CPU>.so" with <libdir> == <basedir>.
 # ---------------------------------------------------------------------------
 IF(NOT CONFIG_LINUX_PACKAGING_SUPPORT)
-    set(Q2RTX_DATA_DIR "${CMAKE_INSTALL_DATADIR}/quake2rtx")
+    IF(CONFIG_FLAT_INSTALL)
+        # Flat layout: everything directly in the install prefix.
+        set(Q2RTX_DATA_DIR ".")
+        set(Q2RTX_BIN_DIR ".")
+    ELSE()
+        set(Q2RTX_DATA_DIR "${CMAKE_INSTALL_DATADIR}/quake2rtx")
+        set(Q2RTX_BIN_DIR "${CMAKE_INSTALL_BINDIR}")
+    ENDIF()
 
     # Executables
     IF(TARGET client)
-        INSTALL(TARGETS client RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        INSTALL(TARGETS client RUNTIME DESTINATION "${Q2RTX_BIN_DIR}")
     ENDIF()
-    INSTALL(TARGETS server RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    INSTALL(TARGETS server RUNTIME DESTINATION "${Q2RTX_BIN_DIR}")
 
     # Game module (loaded as <basedir>/baseq2/game<CPU>.so)
     INSTALL(TARGETS game
