@@ -640,12 +640,26 @@ set_hdr_metadata(void)
 	const float peak_nits = cvar_tm_hdr_peak_nits->value;
 	const float average_nits = cvar_ui_hdr_nits->value;
 
+	/* The metadata must describe the color space of the signal actually
+	 * presented: Rec.2020 primaries for the HDR10 (ST 2084 PQ) swapchain,
+	 * Rec.709/sRGB primaries for the scRGB extended-linear fallback. */
+	VkXYColorEXT primary_red, primary_green, primary_blue;
+	if (qvk.surf_is_hdr10_pq) {
+		primary_red   = (VkXYColorEXT){ 0.708f, 0.292f }; /* ITU-R BT.2020 */
+		primary_green = (VkXYColorEXT){ 0.170f, 0.797f };
+		primary_blue  = (VkXYColorEXT){ 0.131f, 0.046f };
+	} else {
+		primary_red   = (VkXYColorEXT){ 0.640f, 0.330f }; /* Rec.709 / sRGB */
+		primary_green = (VkXYColorEXT){ 0.300f, 0.600f };
+		primary_blue  = (VkXYColorEXT){ 0.150f, 0.060f };
+	}
+
 	const VkHdrMetadataEXT metadata = {
 		.sType                     = VK_STRUCTURE_TYPE_HDR_METADATA_EXT,
-		.displayPrimaryRed   = { 0.640f, 0.330f },
-		.displayPrimaryGreen = { 0.300f, 0.600f },
-		.displayPrimaryBlue  = { 0.150f, 0.060f },
-		.whitePoint                = { 0.3127f, 0.3290f }, /* D65 */
+		.displayPrimaryRed         = primary_red,
+		.displayPrimaryGreen       = primary_green,
+		.displayPrimaryBlue        = primary_blue,
+		.whitePoint                = { 0.3127f, 0.3290f }, /* D65 (shared by Rec.709 and Rec.2020) */
 		.maxLuminance              = peak_nits,
 		.minLuminance              = 0.0f,
 		.maxContentLightLevel      = peak_nits,
