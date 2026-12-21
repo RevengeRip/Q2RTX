@@ -15,7 +15,6 @@
 **Misc Improvements:**
 
   * Ported from SDL2 to SDL3
-  * Changed the default exposure bias (`tm_exposure_bias`) to 0.
   * Default CMake options now prefer the system libraries (zlib, OpenAL
     Soft, cURL, SDL3) over the bundled ones, and the GL renderer is
     disabled by default.

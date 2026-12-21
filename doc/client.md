@@ -1056,7 +1056,7 @@ the display range. Default value is 1.
 
 #### `tm_exposure_bias`
 Exposure bias for the tone mapper. Positive values make the image brighter.
-Default value is 0.
+Default value is -1.0.
 
 #### `tm_exposure_speed_up`, `tm_exposure_speed_down`
 Tone mapper auto-exposure speed controls, higher values mean quicker response.
