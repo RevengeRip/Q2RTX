@@ -583,22 +583,12 @@ IF(TARGET client)
     SET_TARGET_PROPERTIES(client
         PROPERTIES
         OUTPUT_NAME "q2rtx"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_SOURCE_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_SOURCE_DIR}"
         DEBUG_POSTFIX ""
     )
 ENDIF()
 
 SET_TARGET_PROPERTIES(server
     PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_SOURCE_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_SOURCE_DIR}"
     DEBUG_POSTFIX ""
 )
 
@@ -608,20 +598,12 @@ ELSE()
     SET_TARGET_PROPERTIES(server PROPERTIES OUTPUT_NAME "q2rtxded-x86")
 ENDIF()
 
-# specify both LIBRARY and RUNTIME because one works only on Windows and another works only on Linux
-
+# Output directories are inherited from the top-level CMAKE_LIBRARY_OUTPUT_DIRECTORY
+# and CMAKE_RUNTIME_OUTPUT_DIRECTORY (the build tree). PREFIX/POSTFIX are cleared
+# so the library is named exactly "game<CPU>.so" (or .dll) with no lib prefix or
+# debug suffix, which is what the engine's game-module loader expects.
 SET_TARGET_PROPERTIES(game
     PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/baseq2"
-    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/baseq2"
-    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/baseq2"
-    LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_SOURCE_DIR}/baseq2"
-    LIBRARY_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_SOURCE_DIR}/baseq2"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/baseq2"
-    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/baseq2"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/baseq2"
-    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_SOURCE_DIR}/baseq2"
-    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_SOURCE_DIR}/baseq2"
     PREFIX ""
     DEBUG_POSTFIX ""
 )
@@ -660,6 +642,64 @@ ELSE()
     )
 ENDIF()
 
+# ---------------------------------------------------------------------------
+# Standard install (used when the Linux packaging / DEB support is disabled).
+#
+# Assembles a complete, runnable game tree under the configured install prefix
+# (honours -DCMAKE_INSTALL_PREFIX):
+#
+#   <prefix>/bin/q2rtx               client executable
+#   <prefix>/bin/q2rtxded            dedicated server executable
+#   <prefix>/share/quake2rtx/baseq2  game data, compiled shaders, game module
+#   <prefix>/share/quake2rtx/*       legal / info files
+#
+# The engine resolves its data through the filesystem search path
+# "<basedir>/baseq2", where <basedir> is the absolute path /usr/share/quake2rtx
+# when it exists (a default /usr prefix install) and the working directory
+# otherwise. The game module is loaded from "<libdir>/baseq2/game<CPU>.so" with
+# <libdir> == <basedir>. All of those land under share/quake2rtx above.
+# ---------------------------------------------------------------------------
+IF(NOT CONFIG_LINUX_PACKAGING_SUPPORT)
+    set(Q2RTX_DATA_DIR "${CMAKE_INSTALL_DATADIR}/quake2rtx")
+
+    # Executables
+    IF(TARGET client)
+        INSTALL(TARGETS client RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    ENDIF()
+    INSTALL(TARGETS server RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
+    # Game module (loaded as <basedir>/baseq2/game<CPU>.so)
+    INSTALL(TARGETS game
+        LIBRARY DESTINATION "${Q2RTX_DATA_DIR}/baseq2"
+        RUNTIME DESTINATION "${Q2RTX_DATA_DIR}/baseq2")
+
+    # Compiled Vulkan RT shaders (built into the build tree; 64-bit only)
+    IF(IS_64_BIT)
+        INSTALL(DIRECTORY "${Q2RTX_SHADER_OUTPUT_DIR}"
+                DESTINATION "${Q2RTX_DATA_DIR}/baseq2")
+    ENDIF()
+
+    # Game data from the source tree. Everything under baseq2/ is game data
+    # (the bulk ships in pak0.pak, plus any .pkz packages or extracted content
+    # the user has placed there). The two compiled artifacts that used to be
+    # written into the source tree -- the shader_vkpt/ directory and the game
+    # module -- are excluded here; fresh copies come from the build tree (the
+    # game module and shaders installed above).
+    INSTALL(DIRECTORY "${CMAKE_SOURCE_DIR}/baseq2"
+            DESTINATION "${Q2RTX_DATA_DIR}"
+            PATTERN "shader_vkpt" EXCLUDE
+            PATTERN "*.so" EXCLUDE
+            PATTERN "*.dll" EXCLUDE)
+
+    # Legal and info files
+    INSTALL(FILES
+        "${CMAKE_SOURCE_DIR}/license.txt"
+        "${CMAKE_SOURCE_DIR}/notice.txt"
+        "${CMAKE_SOURCE_DIR}/readme.md"
+        "${CMAKE_SOURCE_DIR}/changelog.md"
+        DESTINATION "${Q2RTX_DATA_DIR}")
+ENDIF()
+
 IF(CONFIG_LINUX_PACKAGING_SUPPORT)
     # Put the real game binary in /usr/share so we can have a wrapper in /usr/bin
     IF(TARGET client)
@@ -668,8 +708,10 @@ IF(CONFIG_LINUX_PACKAGING_SUPPORT)
     INSTALL(TARGETS server DESTINATION games COMPONENT shareware)
 
     IF(NOT CONFIG_LINUX_PACKAGING_SKIP_PKZ)
-	    # Compress NVIDIA custom content
-	    INSTALL(CODE "set(SOURCE \"${CMAKE_SOURCE_DIR}\")"
+	    # Compress NVIDIA custom content. Shaders are compiled into the build
+	    # tree, so pass that directory to the packaging script explicitly.
+	    INSTALL(CODE "set(SOURCE \"${CMAKE_SOURCE_DIR}\")
+	    	          set(SHADER_BUILD_DIR \"${Q2RTX_SHADER_OUTPUT_DIR}\")"
 	        SCRIPT "${CMAKE_SOURCE_DIR}/setup/package_media.cmake"
 	        SCRIPT "${CMAKE_SOURCE_DIR}/setup/package_shaders.cmake"
 	        COMPONENT shareware)

@@ -18,6 +18,10 @@
   * Default CMake options now prefer the system libraries (zlib, OpenAL
     Soft, cURL, SDL3) over the bundled ones, and the GL renderer is
     disabled by default.
+  * The build no longer drops artifacts into the source tree. Executables,
+    the game module and the compiled shaders are now produced inside the
+    build directory, and `cmake --install` assembles a complete, runnable
+    game tree in the configured install prefix (`-DCMAKE_INSTALL_PREFIX`).
   * The renderer selector in the video menu is hidden when only one
     renderer is compiled into the build (the read-only `vid_renderers`
     cvar reports how many are available).

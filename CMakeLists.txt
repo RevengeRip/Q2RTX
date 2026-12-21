@@ -4,6 +4,7 @@ cmake_policy(SET CMP0069 NEW)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 project(quake2-RTX)
+include(GNUInstallDirs)
 set(Q2RTX_VERSION_MAJOR 1)
 set(Q2RTX_VERSION_MINOR 8)
 set(Q2RTX_VERSION_POINT 1)
@@ -73,6 +74,12 @@ set (CMAKE_LIBRARY_OUTPUT_DIRECTORY
 
 # --------- Setup the Executable output Directory -------------
 set (CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/Bin CACHE PATH "Single Directory for all Executables.")
+
+# --------- Compiled shader output ----------------------------
+# Vulkan RT shaders are compiled into the build tree (not the source tree) and
+# copied next to the game data at install time.
+set (Q2RTX_SHADER_OUTPUT_DIR ${PROJECT_BINARY_DIR}/baseq2/shader_vkpt
+     CACHE PATH "Directory for compiled Vulkan RT shaders.")
    
 # --------- Dependencies -------------------------------------
 if (CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -100,6 +107,12 @@ ELSEIF(CMAKE_SYSTEM_PROCESSOR STREQUAL "AMD64" OR CMAKE_SYSTEM_PROCESSOR STREQUA
 
 ENDIF()
 
+# Remember the install prefix the user selected (or the CMake default) before
+# the extern/SDL3 workaround below temporarily overrides it, so that the main
+# project honours -DCMAKE_INSTALL_PREFIX instead of being pinned to the build
+# tree.
+set(Q2RTX_USER_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
+
 # Work around CMAKE_INSTALL_PREFIX being a relative directory when using -B
 # on Windows, which in turn trips up 'file(RELATIVE_PATH ...)' used in SDL3
 set(CMAKE_INSTALL_PREFIX ${CMAKE_CURRENT_BINARY_DIR}/extern/install)
@@ -108,7 +121,8 @@ add_subdirectory(extern)
 
 link_directories(.)
 
-set(CMAKE_INSTALL_PREFIX ${PROJECT_BINARY_DIR}/install)
+# Restore the user's install prefix for the main project.
+set(CMAKE_INSTALL_PREFIX "${Q2RTX_USER_INSTALL_PREFIX}")
 
 SET(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${CONFIG_BUILD_IPO})
 

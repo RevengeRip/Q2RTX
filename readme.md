@@ -156,6 +156,18 @@ Note: Linux ppc64le is also known to work though not officially supported.
 
      `cmake --build . `
 
+  6. Install the game with:
+
+     `cmake --install . --prefix /your/install/prefix`
+
+     This assembles a complete, runnable game tree: the executables go into
+     `<prefix>/bin`, and the game data together with the compiled shaders and
+     game module into `<prefix>/share/quake2rtx/baseq2`. The engine locates
+     its data at the absolute path `/usr/share/quake2rtx` when that exists (so
+     installing with `--prefix /usr` is runnable as-is) and falls back to the
+     working directory otherwise; for a prefix other than `/usr`, run the
+     executable with the working directory set to `<prefix>/share/quake2rtx`.
+
 ## Music Playback Support
 
 Quake II RTX supports music playback from OGG files, if they can be located. To enable music playback, copy the CD tracks into a `music` folder either next to the executable, or inside the game directory, such as `baseq2/music`. The files should use one of these two naming schemes:
