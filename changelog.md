@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+**New Features:**
+
+  * HDR output is now fully automatic: the engine queries the display's HDR
+    capabilities and luminance targets through SDL (on Wayland, from the
+    color management protocol's preferred image description; on Windows, from
+    the HDR display APIs) and tone maps the scene to them, with SDR content
+    (the UI) targeting the reference luminance. The preferred image
+    description is re-checked whenever it changes (e.g. when the window moves
+    between monitors of different capabilities).
+
 **Misc Improvements:**
 
   * Ported from SDL2 to SDL3
+  * Removed the `vid_hdr`, `ui_hdr_nits` and `tm_hdr_peak_nits` console
+    variables; the HDR luminance targets are detected from the display
+    automatically now. Added `vid_sdr_only` to limit the output to SDR
+    (e.g. for performance reasons).
 
 ## 1.8.1
 

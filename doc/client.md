@@ -606,6 +606,14 @@ available at the same time, depending on how client was compiled):
 Switches between the OpenGL (0) and Vulkan RTX (1) renderers.
 Default value is 1.
 
+#### `vid_sdr_only`
+Limits the output to SDR even on HDR displays. HDR output is otherwise
+enabled automatically based on the HDR capabilities of the display (queried
+through SDL: the Wayland color management protocol on Wayland, the HDR
+display APIs on Windows, etc.); the renderer then targets the display's
+reference and peak luminance without any user configuration. Set to non-zero
+to force SDR output (e.g. for performance reasons). Default value is 0.
+
 #### `vid_vsync`
 Enables vertical synchronization. Default value is 0.
 

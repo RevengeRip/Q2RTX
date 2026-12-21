@@ -449,6 +449,33 @@ static bool init(graphics_api_t api)
         Cvar_Reset(vid_hwgamma);
     }
 
+    /* vid_hdr is deprecated: HDR output is now enabled automatically based
+     * on the HDR capabilities of the display (queried through SDL, which
+     * gets them from the platform: Wayland color management, Windows HDR
+     * APIs, etc.). Use vid_sdr_only to limit the app to SDR output. */
+    {
+        cvar_t *vid_hdr = Cvar_Get("vid_hdr", "0", 0);
+        if (vid_hdr->integer) {
+            Com_Printf("...vid_hdr is deprecated; HDR is now enabled automatically on HDR displays\n");
+            Cvar_Reset(vid_hdr);
+        }
+        vid_hdr->flags &= ~CVAR_ARCHIVE; /* don't write the deprecated cvar back to config */
+    }
+
+    /* ui_hdr_nits and tm_hdr_peak_nits are gone: the UI/reference and peak
+     * luminance targets are detected from the display automatically. Drop
+     * any archived values left over by older versions so they disappear
+     * from the config file. */
+    {
+        cvar_t *var;
+        var = Cvar_FindVar("ui_hdr_nits");
+        if (var)
+            var->flags &= ~CVAR_ARCHIVE;
+        var = Cvar_FindVar("tm_hdr_peak_nits");
+        if (var)
+            var->flags &= ~CVAR_ARCHIVE;
+    }
+
     Com_Printf("Using SDL video driver: %s\n", SDL_GetCurrentVideoDriver());
 
     // activate disgusting wayland hacks

@@ -190,6 +190,18 @@ typedef struct QVK_s {
 	// true if the HDR swapchain uses HDR10 (VK_FORMAT_A2B10G10R10_UNORM_PACK32
 	// + VK_COLOR_SPACE_HDR10_ST2084_EXT); false if it fell back to scRGB
 	bool                        surf_is_hdr10_pq;
+	// HDR capabilities of the display the window is on, polled from the SDL
+	// window properties every frame (SDL derives them from the platform: the
+	// Wayland color management protocol's preferred image description, the
+	// Windows HDR APIs, etc.; see vkpt_update_display_hdr()). Surface-unit
+	// convention (scRGB): an surface luminance of 1.0 is 80 nits; SDR/
+	// reference white sits at hdr_sdr_white_level and the display peak at
+	// hdr_sdr_white_level * hdr_headroom.
+	bool                        hdr_enabled;         // headroom above SDR white (HDR display)
+	float                       hdr_sdr_white_level; // SDR/reference white, surface units (>= 1)
+	float                       hdr_headroom;        // peak / SDR white (>= 1)
+	float                       hdr_peak_nits;       // display peak luminance, cd/m^2
+	float                       hdr_reference_nits;  // SDR reference white, cd/m^2
 	bool                        surf_vsync;
 	VkPresentModeKHR            present_mode;
 	VkExtent2D                  extent_screen_images;

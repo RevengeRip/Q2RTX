@@ -94,7 +94,6 @@ static VkDescriptorSet         desc_set_sbo[MAX_FRAMES_IN_FLIGHT];
 static VkDescriptorSet         desc_set_ubo[MAX_FRAMES_IN_FLIGHT];
 static VkDescriptorSet         desc_set_final_blit[MAX_FRAMES_IN_FLIGHT];
 
-extern cvar_t* cvar_ui_hdr_nits;
 extern cvar_t* cvar_tm_hdr_saturation_scale;
 
 VkExtent2D
@@ -738,7 +737,9 @@ vkpt_draw_submit_stretch_pics(VkCommandBuffer cmd_buf)
 
 	BufferResource_t *ubo_res = buf_ubo + qvk.current_frame_index;
 	StretchPic_UBO_t *ubo = (StretchPic_UBO_t *) buffer_map(ubo_res);
-	ubo->hdr_color_scale = cvar_ui_hdr_nits->value * 0.0125;
+	// SDR content (UI) targets the display's reference luminance, expressed
+	// in surface units (an scRGB luminance of 1.0 is defined as 80 nits).
+	ubo->hdr_color_scale = qvk.hdr_sdr_white_level;
 	ubo->tm_hdr_saturation_scale = cvar_tm_hdr_saturation_scale->value;
 	buffer_unmap(ubo_res);
 	ubo = NULL;

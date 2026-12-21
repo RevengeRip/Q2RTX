@@ -46,6 +46,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+// from the SDL video driver (src/unix/video/sdl.c)
+extern SDL_Window *get_sdl_window(void);
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +58,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 cvar_t *cvar_profiler = NULL;
 cvar_t *cvar_profiler_samples = NULL;
 cvar_t *cvar_profiler_scale = NULL;
-cvar_t *cvar_hdr = NULL;
+cvar_t *cvar_vid_sdr_only = NULL; /* limit output to SDR even on HDR displays */
 cvar_t *cvar_vsync = NULL;
 cvar_t *cvar_pt_caustics = NULL;
 cvar_t *cvar_pt_enable_nodraw = NULL;
@@ -83,7 +86,6 @@ cvar_t *cvar_drs_adjust_down = NULL;
 cvar_t *cvar_drs_gain = NULL;
 cvar_t *cvar_drs_last_scale = NULL;
 cvar_t *cvar_tm_blend_enable = NULL;
-cvar_t *cvar_ui_hdr_nits = NULL; /* HDR mode UI (stretch pic) brightness in nits */
 extern cvar_t *scr_viewsize;
 extern cvar_t *cvar_bloom_enable;
 extern cvar_t* cvar_flt_taa;
@@ -582,6 +584,86 @@ qvkDestroyDebugUtilsMessengerEXT(
 	return VK_ERROR_EXTENSION_NOT_PRESENT;
 }
 
+// Set when an HDR display was detected but the driver exposes no usable HDR
+// surface format; cleared whenever the display's HDR state changes, so the
+// formats get probed again (e.g. after the window moved to another monitor).
+static bool hdr_format_unsupported = false;
+
+/*
+============
+vkpt_update_display_hdr
+
+Query the HDR capabilities of the display the window is on through the SDL
+window properties. SDL derives them from the platform: on Wayland, from the
+color management protocol's preferred image description for the surface (or
+the newer frog protocol); on Windows, from the HDR display APIs; etc. SDL
+keeps the properties up to date and signals changes with
+SDL_EVENT_WINDOW_HDR_STATE_CHANGED, so polling them every frame keeps us in
+sync with the compositor/driver at all times.
+
+The values follow the scRGB convention: a surface luminance of 1.0 is 80
+nits; SDR/reference white sits at hdr_sdr_white_level and the display peak
+at hdr_sdr_white_level * hdr_headroom. A display counts as HDR when its
+maximum (mastering) luminance exceeds the reference luminance, i.e. when
+the headroom is above 1.
+
+Returns true if the state changed since the previous call.
+============
+*/
+static bool
+vkpt_update_display_hdr(void)
+{
+	float sdr_white_level = 1.0f;
+	float headroom = 1.0f;
+	bool  hdr_enabled = false;
+
+	SDL_Window *window = get_sdl_window();
+	if (window) {
+		SDL_PropertiesID props = SDL_GetWindowProperties(window);
+		if (props) {
+			hdr_enabled = SDL_GetBooleanProperty(props, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+			sdr_white_level = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
+			headroom = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f);
+		}
+	}
+
+	if (!hdr_enabled) {
+		// SDR display (or HDR information unavailable): SDR white at 1.0,
+		// no headroom. SDL clamps the properties to >= 1.0 when it sets
+		// them; unset properties fall back to the defaults above.
+		sdr_white_level = 1.0f;
+		headroom = 1.0f;
+	} else {
+		sdr_white_level = max(sdr_white_level, 1.0f);
+		headroom = max(headroom, 1.0f);
+	}
+
+	bool changed = (hdr_enabled != qvk.hdr_enabled)
+		|| (sdr_white_level != qvk.hdr_sdr_white_level)
+		|| (headroom != qvk.hdr_headroom);
+
+	qvk.hdr_enabled = hdr_enabled;
+	qvk.hdr_sdr_white_level = sdr_white_level;
+	qvk.hdr_headroom = headroom;
+	qvk.hdr_reference_nits = sdr_white_level * 80.0f;
+	qvk.hdr_peak_nits = qvk.hdr_reference_nits * headroom;
+
+	// The display capabilities may have changed (e.g. the window moved to
+	// another monitor): allow HDR surface formats to be probed again.
+	if (changed)
+		hdr_format_unsupported = false;
+
+	return changed;
+}
+
+/* Whether HDR output should be used for the current display/toggle state. */
+static bool
+vkpt_want_hdr_output(void)
+{
+	return qvk.hdr_enabled && !hdr_format_unsupported
+		&& !cvar_vid_sdr_only->integer;
+}
+
 static bool pick_surface_format_hdr(picked_surface_format_t* picked_fmt, const VkSurfaceFormatKHR avail_surface_formats[], size_t num_avail_surface_formats)
 {
 	// Preferred HDR output: HDR10, i.e. 10-bit UNORM texels carrying Rec.2020
@@ -637,8 +719,12 @@ set_hdr_metadata(void)
 	if (!qvk.surf_is_hdr || !qvkSetHdrMetadataEXT)
 		return;
 
-	const float peak_nits = cvar_tm_hdr_peak_nits->value;
-	const float average_nits = cvar_ui_hdr_nits->value;
+	// Luminance targets detected from the display itself (see
+	// vkpt_update_display_hdr): the tone mapper maps the scene's peak to
+	// the display's maximum luminance, and SDR content (the UI) targets
+	// the reference luminance.
+	const float peak_nits = qvk.hdr_peak_nits;
+	const float average_nits = qvk.hdr_reference_nits;
 
 	/* The metadata must describe the color space of the signal actually
 	 * presented: Rec.2020 primaries for the HDR10 (ST 2084 PQ) swapchain,
@@ -694,12 +780,12 @@ create_swapchain(void)
 
 	picked_surface_format_t picked_format;
 	bool surface_format_found = false;
-	if(cvar_hdr->integer != 0) {
+	if(vkpt_want_hdr_output()) {
 		surface_format_found = qvk.supports_colorspace && pick_surface_format_hdr(&picked_format, avail_surface_formats, num_formats);
 		qvk.surf_is_hdr = surface_format_found;
 		if(!surface_format_found) {
-			Com_WPrintf("HDR was requested but no supported surface format was found.\n");
-			Cvar_SetByVar(cvar_hdr, "0", FROM_CODE);
+			Com_WPrintf("HDR display detected, but no supported HDR surface format was found; using SDR.\n");
+			hdr_format_unsupported = true;
 			}
 	} else {
 		qvk.surf_is_hdr = false;
@@ -717,10 +803,11 @@ create_swapchain(void)
 		(qvk.surf_format.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT);
 
 	if (qvk.surf_is_hdr) {
-		Com_Printf("HDR output mode: %s (%s)\n",
+		Com_Printf("HDR output mode: %s (%s), peak %.0f nits, SDR white %.0f nits\n",
 			qvk.surf_is_hdr10_pq ? "HDR10 (Rec.2020 primaries, ST 2084 PQ)"
 			                     : "scRGB extended linear",
-			qvk_format_to_string(qvk.surf_format.format));
+			qvk_format_to_string(qvk.surf_format.format),
+			qvk.hdr_peak_nits, qvk.hdr_reference_nits);
 	}
 
 	uint32_t num_present_modes = 0;
@@ -2859,8 +2946,9 @@ prepare_ubo(refdef_t *fd, mleaf_t* viewleaf, const reference_mode_t* ref_mode, c
 	ubo->water_normal_texture = water_normal_texture - r_images;
 	ubo->pt_swap_checkerboard = 0;
 	ubo->ui_color_scale =
-		qvk.surf_is_hdr ? (cvar_ui_hdr_nits->value * 0.0125) // an scRGB luminance of 1.0 is defined as 80 nits
+		qvk.surf_is_hdr ? qvk.hdr_sdr_white_level /* SDR white in surface units; an scRGB luminance of 1.0 is defined as 80 nits */
 						: 1.f /* no change */;
+	ubo->tm_hdr_peak_nits = qvk.hdr_peak_nits;
 
 	qvk.extent_render_prev = qvk.extent_render;
 	qvk.gpu_slice_width_prev = qvk.gpu_slice_width;
@@ -3551,6 +3639,13 @@ R_BeginFrame_RTX(void)
 	}
 
 	bool mode_changed = (qvk.draw_width != r_config.width) || (qvk.draw_height != r_config.height);
+
+	// Refresh the display's HDR state; SDL keeps the window properties up
+	// to date as the compositor/driver changes the preferred image
+	// description (and signals it with SDL_EVENT_WINDOW_HDR_STATE_CHANGED).
+	bool hdr_changed = vkpt_update_display_hdr();
+	bool want_hdr = vkpt_want_hdr_output();
+
 	if (!qvk.swap_chain || mode_changed)
 	{
 		VkSurfaceCapabilitiesKHR surf_capabilities;
@@ -3574,10 +3669,17 @@ R_BeginFrame_RTX(void)
 	
 	VkExtent2D extent_screen_images = get_screen_image_extent();
 
-	if(!extents_equal(extent_screen_images, qvk.extent_screen_images) || (!!cvar_hdr->integer != qvk.surf_is_hdr) || (!!cvar_vsync->integer != qvk.surf_vsync))
+	if(!extents_equal(extent_screen_images, qvk.extent_screen_images) || (want_hdr != qvk.surf_is_hdr) || (!!cvar_vsync->integer != qvk.surf_vsync))
 	{
 		qvk.extent_screen_images = extent_screen_images;
 		recreate_swapchain();
+	}
+	else if (hdr_changed && qvk.surf_is_hdr)
+	{
+		// The display's luminance targets changed without the HDR on/off
+		// state flipping: update the metadata and let the tone mapper adapt.
+		set_hdr_metadata();
+		vkpt_tone_mapping_request_reset();
 	}
 
 retry:;
@@ -3820,7 +3922,6 @@ R_Init_RTX(bool total)
 		return REF_TYPE_NONE;
 	}
 
-    extern SDL_Window *get_sdl_window(void);
     qvk.window = get_sdl_window();
 
 	cvar_profiler = Cvar_Get("profiler", "0", 0);
@@ -3828,7 +3929,8 @@ R_Init_RTX(bool total)
 	cvar_profiler_scale = Cvar_Get("profiler_scale", "1", CVAR_ARCHIVE);
 	cvar_vsync = Cvar_Get("vid_vsync", "0", CVAR_ARCHIVE);
 	cvar_vsync->changed = NULL; // in case the GL renderer has set it
-	cvar_hdr = Cvar_Get("vid_hdr", "0", CVAR_ARCHIVE);
+	cvar_vid_sdr_only = Cvar_Get("vid_sdr_only", "0", CVAR_ARCHIVE);
+
 	cvar_pt_caustics = Cvar_Get("pt_caustics", "1", CVAR_ARCHIVE);
 	cvar_pt_enable_nodraw = Cvar_Get("pt_enable_nodraw", "0", 0);
 	/* Synthesize materials for surfaces with LIGHT flag.
@@ -3958,9 +4060,6 @@ R_Init_RTX(bool total)
 
 	cvar_pt_num_bounce_rays->flags |= CVAR_ARCHIVE;
 
-	cvar_ui_hdr_nits = Cvar_Get("ui_hdr_nits", "300", 0);
-	cvar_tm_hdr_peak_nits = Cvar_Get("tm_hdr_peak_nits", "1000", 0);
-
 	qvk.draw_width  = r_config.width;
 	qvk.draw_height = r_config.height;
 
@@ -3974,6 +4073,10 @@ R_Init_RTX(bool total)
 	}
 
 	_VK(create_command_pool_and_fences());
+
+	// Probe the display's HDR capabilities before creating the swapchain,
+	// so the first swapchain is already in the right mode.
+	vkpt_update_display_hdr();
 	_VK(create_swapchain());
 
 	vkpt_load_shader_modules();
