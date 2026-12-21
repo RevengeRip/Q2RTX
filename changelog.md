@@ -15,6 +15,10 @@
 **Misc Improvements:**
 
   * Ported from SDL2 to SDL3
+  * Changed the default exposure bias (`tm_exposure_bias`) to 0.
+  * Default CMake options now prefer the system libraries (zlib, OpenAL
+    Soft, cURL, SDL3) over the bundled ones, and the GL renderer is
+    disabled by default.
   * Removed the `vid_hdr`, `ui_hdr_nits` and `tm_hdr_peak_nits` console
     variables; the HDR luminance targets are detected from the display
     automatically now. Added `vid_sdr_only` to limit the output to SDR

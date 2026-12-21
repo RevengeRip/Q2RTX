@@ -25,7 +25,7 @@ execute_process(
 )
 
 
-OPTION(CONFIG_GL_RENDERER "Enable GL renderer" ON)
+OPTION(CONFIG_GL_RENDERER "Enable GL renderer" OFF)
 OPTION(CONFIG_VKPT_RENDERER "Enable VKPT renderer" ON)
 OPTION(CONFIG_VKPT_ENABLE_DEVICE_GROUPS "Enable device groups (multi-gpu) support" ON)
 OPTION(CONFIG_VKPT_ENABLE_IMAGE_DUMPS "Enable image dumping functionality" OFF)
@@ -41,10 +41,10 @@ ENDIF()
 OPTION(CONFIG_BUILD_GLSLANG "Build glslangValidator from source instead of using the SDK" ${DEFAULT_BUILD_GLSLANG})
 OPTION(CONFIG_BUILD_IPO "Enable interprocedural optimizations" OFF)
 OPTION(CONFIG_BUILD_SHADER_DEBUG_INFO "Build shaders with debug info" OFF)
-OPTION(USE_SYSTEM_ZLIB "Prefer system ZLIB instead of the bundled one" OFF)
-OPTION(USE_SYSTEM_OPENAL "Prefer system OpenAL Soft instead of the bundled one" OFF)
-OPTION(USE_SYSTEM_CURL "Prefer system cURL instead of the bundled one" OFF)
-OPTION(USE_SYSTEM_SDL3 "Prefer system SDL3 instead of the bundled one" OFF)
+OPTION(USE_SYSTEM_ZLIB "Prefer system ZLIB instead of the bundled one" ON)
+OPTION(USE_SYSTEM_OPENAL "Prefer system OpenAL Soft instead of the bundled one" ON)
+OPTION(USE_SYSTEM_CURL "Prefer system cURL instead of the bundled one" ON)
+OPTION(USE_SYSTEM_SDL3 "Prefer system SDL3 instead of the bundled one" ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 # use dynamic zlib for steam runtime
