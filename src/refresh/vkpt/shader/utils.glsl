@@ -167,6 +167,71 @@ srgb_to_linear(float srgb)
     }
 }
 
+/* -------------------------------------------------------------------------
+ * HDR10 / PQ (SMPTE ST 2084) helpers.
+ *
+ * The PQ transfer function encodes *absolute* luminance: an encoded value
+ * of 1.0 corresponds to 10000 cd/m^2 (nits). HDR10 presentation uses PQ
+ * together with Rec.2020 primaries (VK_COLOR_SPACE_HDR10_ST2084_EXT),
+ * while the renderer works in linear Rec.709/sRGB light, so the final
+ * display transform needs both a primaries conversion and the PQ OETF.
+ * ---------------------------------------------------------------------- */
+
+const float PQ_M1 = 0.1593017578125;    /* 2610 / 16384 */
+const float PQ_M2 = 78.84375;           /* 2523 / 4096 * 128 */
+const float PQ_C1 = 0.8359375;          /* 3424 / 4096 */
+const float PQ_C2 = 18.8515625;         /* 2413 / 4096 * 32 */
+const float PQ_C3 = 18.6875;            /* 2392 / 4096 * 32 */
+const float PQ_MAX_NITS = 10000.0;
+
+/* ST 2084 OETF: linear luminance in nits -> PQ-encoded signal in [0, 1]. */
+vec3
+pq_encode(vec3 l_nits)
+{
+    vec3 l = pow(max(l_nits, vec3(0.0)) / PQ_MAX_NITS, vec3(PQ_M1));
+    vec3 n = (PQ_C1 + PQ_C2 * l) / (vec3(1.0) + PQ_C3 * l);
+    return clamp(pow(n, vec3(PQ_M2)), vec3(0.0), vec3(1.0));
+}
+
+/* ST 2084 EOTF: PQ-encoded signal in [0, 1] -> linear luminance in nits. */
+vec3
+pq_decode(vec3 e)
+{
+    e = clamp(e, vec3(0.0), vec3(1.0));
+    vec3 ep = pow(e, vec3(1.0 / PQ_M2));
+    vec3 l = max(ep - PQ_C1, vec3(0.0)) / max(PQ_C2 - PQ_C3 * ep, vec3(1e-10));
+    return pow(l, vec3(1.0 / PQ_M1)) * PQ_MAX_NITS;
+}
+
+/* Convert linear-light Rec.709 (D65) to linear-light Rec.2020 (D65) as per
+ * ITU-R BT.2087. Both spaces share the D65 white point, so no chromatic
+ * adaptation is needed. */
+vec3
+rec709_to_rec2020(vec3 c)
+{
+    /* NB: the mat3 constructor takes column-major arguments */
+    const mat3 rec709_to_rec2020_mat = mat3(
+        0.6274039, 0.0690973, 0.0163914,
+        0.3292830, 0.9195404, 0.0880133,
+        0.0433131, 0.0113623, 0.8955953);
+    return rec709_to_rec2020_mat * c;
+}
+
+/* Final display transform for the HDR10 PQ swapchain path
+ * (VK_FORMAT_A2B10G10R10_UNORM_PACK32 + VK_COLOR_SPACE_HDR10_ST2084_EXT):
+ * tone-mapped linear scRGB color (1.0 = 80 nits, Rec.709 primaries) is
+ * converted to a PQ-encoded Rec.2020 signal (1.0 = 10000 nits). */
+vec3
+scrgb_to_hdr10_pq(vec3 c)
+{
+    /* scRGB defines 1.0 as 80 nits. pq_encode() takes absolute luminance in
+     * nits and normalizes by 10000 nits internally, so scale by 80 here
+     * (NB: do NOT pre-divide by PQ_MAX_NITS as well -- that would apply the
+     * 10000-nit normalization twice). */
+    vec3 l_nits = max(c, vec3(0.0)) * 80.0;
+    return pq_encode(rec709_to_rec2020(l_nits));
+}
+
 vec3
 srgb_to_linear(vec3 srgb)
 {

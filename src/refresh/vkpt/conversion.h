@@ -92,4 +92,13 @@ static inline float halfToFloat(uint16_t value)
 
 void packHalf4x16(uint32_t* half, float* vec4);
 
+/*
+  SMPTE ST 2084 (PQ, "Perceptual Quantizer") EOTF: converts a PQ-encoded
+  signal in [0, 1] to absolute luminance in nits (cd/m^2), where a signal
+  of 1.0 corresponds to 10000 nits. Used to decode the HDR10 swapchain
+  format (VK_FORMAT_A2B10G10R10_UNORM_PACK32 + VK_COLOR_SPACE_HDR10_ST2084_EXT).
+  Mirrors pq_decode() in refresh/vkpt/shader/utils.glsl.
+*/
+float pq_eotf(float e);
+
 #endif // CONVERSION_H_

@@ -28,6 +28,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 layout(constant_id = 0) const uint spec_final_blit_filter_lanczos = 0;
 layout(constant_id = 1) const uint spec_final_blit_water_warp = 0;
+// 1 if the swapchain is HDR10 (Rec.2020 + ST 2084 PQ); the tone-mapped
+// linear scRGB input must be converted to a PQ-encoded signal on output.
+layout(constant_id = 2) const uint spec_final_blit_pq_output = 0;
 
 #include "utils.glsl"
 
@@ -132,6 +135,15 @@ main()
 
     vec4 lines_color = textureLod(debug_lines_input_image, tex_coord, 0);
     color.rgb = color.rgb * (1 - lines_color.a) + lines_color.rgb * global_ubo.ui_color_scale;
+
+    if(spec_final_blit_pq_output != 0)
+    {
+        // The swapchain is HDR10: Rec.2020 primaries with the ST 2084 PQ
+        // transfer function. Everything composited above is tone-mapped
+        // linear scRGB (1.0 = 80 nits, Rec.709 primaries), so apply the
+        // final display transform (primaries conversion + PQ OETF) here.
+        color.rgb = scrgb_to_hdr10_pq(color.rgb);
+    }
 
     outColor = vec4(color, 1);
 }

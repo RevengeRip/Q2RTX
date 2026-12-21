@@ -30,6 +30,8 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 enum {
 	STRETCH_PIC_SDR,
 	STRETCH_PIC_HDR,
+	// HDR10: Rec.2020 primaries + ST 2084 PQ transfer function
+	STRETCH_PIC_HDR10_PQ,
 	STRETCH_PIC_NUM_PIPELINES
 };
 
@@ -38,8 +40,10 @@ enum
 	// Note: those values are ORed together to get the pipeline number
 	FINAL_BLIT_FILTERED = 0x1,
 	FINAL_BLIT_WARPED = 0x2,
-	// ... resulting in 4 different combinations
-	FINAL_BLIT_NUM_PIPELINES = 4
+	// HDR10 PQ output (Rec.2020 + ST 2084) instead of linear/scRGB
+	FINAL_BLIT_PQ = 0x4,
+	// ... resulting in 8 different combinations
+	FINAL_BLIT_NUM_PIPELINES = 8
 };
 
 #define TEXNUM_WHITE (~0)
@@ -522,14 +526,16 @@ vkpt_draw_create_pipelines()
 		{ .constantID = 0, .offset = 0, .size = sizeof(uint32_t) }
 	};
 
-	// "HDR display" flag
+	// "HDR display" flag: 0 = SDR, 1 = HDR scRGB, 2 = HDR10 (PQ)
 	uint32_t spec_data[] = {
 		0,
 		1,
+		2,
 	};
 
 	VkSpecializationInfo specInfo_SDR = {.mapEntryCount = 1, .pMapEntries = specEntries, .dataSize = sizeof(uint32_t), .pData = &spec_data[0]};
 	VkSpecializationInfo specInfo_HDR = {.mapEntryCount = 1, .pMapEntries = specEntries, .dataSize = sizeof(uint32_t), .pData = &spec_data[1]};
+	VkSpecializationInfo specInfo_HDR10_PQ = {.mapEntryCount = 1, .pMapEntries = specEntries, .dataSize = sizeof(uint32_t), .pData = &spec_data[2]};
 
 	VkPipelineShaderStageCreateInfo shader_info_SDR[] = {
 		SHADER_STAGE(QVK_MOD_STRETCH_PIC_VERT, VK_SHADER_STAGE_VERTEX_BIT),
@@ -539,6 +545,11 @@ vkpt_draw_create_pipelines()
 	VkPipelineShaderStageCreateInfo shader_info_HDR[] = {
 		SHADER_STAGE(QVK_MOD_STRETCH_PIC_VERT, VK_SHADER_STAGE_VERTEX_BIT),
 		SHADER_STAGE_SPEC(QVK_MOD_STRETCH_PIC_FRAG, VK_SHADER_STAGE_FRAGMENT_BIT, &specInfo_HDR)
+	};
+
+	VkPipelineShaderStageCreateInfo shader_info_HDR10_PQ[] = {
+		SHADER_STAGE(QVK_MOD_STRETCH_PIC_VERT, VK_SHADER_STAGE_VERTEX_BIT),
+		SHADER_STAGE_SPEC(QVK_MOD_STRETCH_PIC_FRAG, VK_SHADER_STAGE_FRAGMENT_BIT, &specInfo_HDR10_PQ)
 	};
 
 	VkPipelineVertexInputStateCreateInfo vertex_input_info = {
@@ -653,16 +664,25 @@ vkpt_draw_create_pipelines()
 	_VK(vkCreateGraphicsPipelines(qvk.device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline_stretch_pic[STRETCH_PIC_HDR]));
 	ATTACH_LABEL_VARIABLE(pipeline_stretch_pic[STRETCH_PIC_HDR], PIPELINE);
 
+	pipeline_info.pStages = shader_info_HDR10_PQ;
+	_VK(vkCreateGraphicsPipelines(qvk.device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline_stretch_pic[STRETCH_PIC_HDR10_PQ]));
+	ATTACH_LABEL_VARIABLE(pipeline_stretch_pic[STRETCH_PIC_HDR10_PQ], PIPELINE);
+
 
 	VkSpecializationMapEntry final_blit_spec_entries[] = {
 		{ .constantID = 0, .offset = 0, .size = sizeof(uint32_t) },
-		{ .constantID = 1, .offset = 4, .size = sizeof(uint32_t) }
+		{ .constantID = 1, .offset = 4, .size = sizeof(uint32_t) },
+		{ .constantID = 2, .offset = 8, .size = sizeof(uint32_t) }
 	};
 
 	pipeline_info.layout = pipeline_layout_final_blit;
 	for (int i = 0; i < FINAL_BLIT_NUM_PIPELINES; i++) {
-		uint32_t final_blit_spec_data[2] = {(i & FINAL_BLIT_FILTERED) ? 1 : 0, (i & FINAL_BLIT_WARPED) ? 1 : 0};
-		VkSpecializationInfo spec_info_final_blit = {.mapEntryCount = LENGTH(final_blit_spec_entries), .pMapEntries = final_blit_spec_entries, .dataSize = sizeof(uint32_t) * 2, .pData = final_blit_spec_data};
+		uint32_t final_blit_spec_data[3] = {
+			(i & FINAL_BLIT_FILTERED) ? 1 : 0,
+			(i & FINAL_BLIT_WARPED) ? 1 : 0,
+			(i & FINAL_BLIT_PQ) ? 1 : 0
+		};
+		VkSpecializationInfo spec_info_final_blit = {.mapEntryCount = LENGTH(final_blit_spec_entries), .pMapEntries = final_blit_spec_entries, .dataSize = sizeof(uint32_t) * 3, .pData = final_blit_spec_data};
 
 		VkPipelineShaderStageCreateInfo shader_info_final_blit[] = {
 			SHADER_STAGE(QVK_MOD_FINAL_BLIT_VERT, VK_SHADER_STAGE_VERTEX_BIT),
@@ -740,7 +760,9 @@ vkpt_draw_submit_stretch_pics(VkCommandBuffer cmd_buf)
 	vkCmdBeginRenderPass(cmd_buf, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
 	vkCmdBindDescriptorSets(cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS,
 			pipeline_layout_stretch_pic, 0, LENGTH(desc_sets), desc_sets, 0, 0);
-	vkCmdBindPipeline(cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_stretch_pic[qvk.surf_is_hdr ? STRETCH_PIC_HDR : STRETCH_PIC_SDR]);
+	int stretch_pic_pipeline = qvk.surf_is_hdr10_pq ? STRETCH_PIC_HDR10_PQ :
+		(qvk.surf_is_hdr ? STRETCH_PIC_HDR : STRETCH_PIC_SDR);
+	vkCmdBindPipeline(cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_stretch_pic[stretch_pic_pipeline]);
 	vkCmdDraw(cmd_buf, 4, num_stretch_pics, 0, 0);
 	vkCmdEndRenderPass(cmd_buf);
 
@@ -805,7 +827,8 @@ vkpt_final_blit(VkCommandBuffer cmd_buf, unsigned int image_index, VkExtent2D ex
 	vkCmdBeginRenderPass(cmd_buf, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
 	vkCmdBindDescriptorSets(cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS,
 		pipeline_layout_final_blit, 0, LENGTH(desc_sets), desc_sets, 0, 0);
-	int pipeline_idx = (filtered ? FINAL_BLIT_FILTERED : 0) | (warped ? FINAL_BLIT_WARPED : 0);
+	int pipeline_idx = (filtered ? FINAL_BLIT_FILTERED : 0) | (warped ? FINAL_BLIT_WARPED : 0)
+		| (qvk.surf_is_hdr10_pq ? FINAL_BLIT_PQ : 0);
 	vkCmdBindPipeline(cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_final_blit[pipeline_idx]);
 	vkCmdPushConstants(cmd_buf, pipeline_layout_final_blit,
 		VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push_constants), &push_constants);

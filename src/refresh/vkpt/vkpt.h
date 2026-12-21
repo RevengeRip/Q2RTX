@@ -187,6 +187,9 @@ typedef struct QVK_s {
 	VkSwapchainKHR              swap_chain;
 	VkSurfaceFormatKHR          surf_format;
 	bool                        surf_is_hdr;
+	// true if the HDR swapchain uses HDR10 (VK_FORMAT_A2B10G10R10_UNORM_PACK32
+	// + VK_COLOR_SPACE_HDR10_ST2084_EXT); false if it fell back to scRGB
+	bool                        surf_is_hdr10_pq;
 	bool                        surf_vsync;
 	VkPresentModeKHR            present_mode;
 	VkExtent2D                  extent_screen_images;

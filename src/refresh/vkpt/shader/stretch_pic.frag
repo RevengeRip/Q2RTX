@@ -25,6 +25,8 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #extension GL_ARB_separate_shader_objects : enable
 #extension GL_EXT_nonuniform_qualifier    : enable
 
+// 0 = SDR (sRGB swapchain), 1 = HDR scRGB (extended linear),
+// 2 = HDR10 (Rec.2020 primaries + ST 2084 PQ transfer function)
 layout(constant_id = 0) const uint spec_tone_mapping_hdr = 0;
 
 #define GLOBAL_TEXTURES_DESC_SET_IDX 1
@@ -54,6 +56,14 @@ main()
 	if(spec_tone_mapping_hdr != 0) {
 		c.rgb *= hdr_color_scale;
 		c.rgb = apply_saturation_scale(c.rgb, tm_hdr_saturation_scale * 0.01);
+	}
+	if(spec_tone_mapping_hdr == 2) {
+		// HDR10 swapchain: convert tone-mapped linear scRGB color (1.0 = 80
+		// nits, Rec.709 primaries) to PQ-encoded Rec.2020. UI elements are
+		// alpha-blended directly onto the swapchain, so this blending now
+		// happens in PQ (display-referred) space, which is the intended
+		// behavior for HUD/menu overlays on HDR10 displays.
+		c.rgb = scrgb_to_hdr10_pq(c.rgb);
 	}
 	outColor = c;
 }

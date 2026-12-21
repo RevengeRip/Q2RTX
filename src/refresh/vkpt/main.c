@@ -584,7 +584,13 @@ qvkDestroyDebugUtilsMessengerEXT(
 
 static bool pick_surface_format_hdr(picked_surface_format_t* picked_fmt, const VkSurfaceFormatKHR avail_surface_formats[], size_t num_avail_surface_formats)
 {
+	// Preferred HDR output: HDR10, i.e. 10-bit UNORM texels carrying Rec.2020
+	// primaries encoded with the SMPTE ST 2084 (PQ) transfer function. The
+	// renderer converts its tone-mapped linear scRGB image to PQ in the final
+	// blit / UI passes (see scrgb_to_hdr10_pq in utils.glsl).
+	// Fallback: extended scRGB linear (1.0 = 80 nits), as used before.
 	VkSurfaceFormatKHR acceptable_formats[] = {
+		{ VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT },
 		{ VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT }
 	};
 
@@ -693,6 +699,15 @@ create_swapchain(void)
 		return 1;
 	}
 	qvk.surf_format = picked_format.surface_fmt;
+	qvk.surf_is_hdr10_pq = qvk.surf_is_hdr &&
+		(qvk.surf_format.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT);
+
+	if (qvk.surf_is_hdr) {
+		Com_Printf("HDR output mode: %s (%s)\n",
+			qvk.surf_is_hdr10_pq ? "HDR10 (Rec.2020 primaries, ST 2084 PQ)"
+			                     : "scRGB extended linear",
+			qvk_format_to_string(qvk.surf_format.format));
+	}
 
 	uint32_t num_present_modes = 0;
 	vkGetPhysicalDeviceSurfacePresentModesKHR(qvk.physical_device, qvk.surface, &num_present_modes, NULL);
@@ -4153,7 +4168,8 @@ IMG_ReadPixels_RTX(screenshot_t *s)
 void
 IMG_ReadPixelsHDR_RTX(screenshot_t *s)
 {
-	if (qvk.surf_format.format != VK_FORMAT_R16G16B16A16_SFLOAT)
+	if (qvk.surf_format.format != VK_FORMAT_R16G16B16A16_SFLOAT &&
+		qvk.surf_format.format != VK_FORMAT_A2B10G10R10_UNORM_PACK32)
 	{
 		Com_EPrintf("IMG_ReadPixelsHDR: unsupported swap chain format (%d)!\n", qvk.surf_format.format);
 		return;
@@ -4236,18 +4252,37 @@ IMG_ReadPixelsHDR_RTX(screenshot_t *s)
 	int pitch = qvk.extent_unscaled.width * 3;
 	s->pixels = FS_AllocTempMem(pitch * qvk.extent_unscaled.height * sizeof(float));
 
+	bool is_hdr10_pq = (qvk.surf_format.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32);
+
 	for (int row = 0; row < qvk.extent_unscaled.height; row++)
 	{
-		uint16_t* src_row = (uint16_t*)((byte*)device_data + subresource_layout.rowPitch * row);
+		byte* src_row = (byte*)device_data + subresource_layout.rowPitch * row;
 		float* dst_row = (float*)s->pixels + pitch * (qvk.extent_unscaled.height - row - 1);
 
 		for (int col = 0; col < qvk.extent_unscaled.width; col++)
 		{
-			dst_row[0] = halfToFloat(src_row[0]);
-			dst_row[1] = halfToFloat(src_row[1]);
-			dst_row[2] = halfToFloat(src_row[2]);
+			if (is_hdr10_pq)
+			{
+				// A2B10G10R10_UNORM_PACK32: R = bits 0-9, G = bits 10-19,
+				// B = bits 20-29, A = bits 30-31 of a 32-bit word.
+				uint32_t word;
+				memcpy(&word, src_row + col * 4, sizeof(word));
 
-			src_row += 4;
+				// Decode the PQ signal to absolute nits, then convert to
+				// scRGB units (1.0 = 80 nits) to match the format produced
+				// by the scRGB HDR path.
+				dst_row[0] = pq_eotf((word & 0x3FFu) / 1023.0f) * (1.0f / 80.0f);
+				dst_row[1] = pq_eotf(((word >> 10) & 0x3FFu) / 1023.0f) * (1.0f / 80.0f);
+				dst_row[2] = pq_eotf(((word >> 20) & 0x3FFu) / 1023.0f) * (1.0f / 80.0f);
+			}
+			else
+			{
+				const uint16_t* src = (const uint16_t*)(src_row + col * 8);
+				dst_row[0] = halfToFloat(src[0]);
+				dst_row[1] = halfToFloat(src[1]);
+				dst_row[2] = halfToFloat(src[2]);
+			}
+
 			dst_row += 3;
 		}
 	}
