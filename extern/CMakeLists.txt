@@ -75,14 +75,12 @@ if(CONFIG_USE_CURL)
     else()
         option(BUILD_CURL_EXE "" OFF)
         option(BUILD_SHARED_LIBS "" OFF)
-        option(CURL_STATICLIB "" ON)
+        option(BUILD_STATIC_LIBS "" ON)
         option(BUILD_TESTING "" OFF)
         # the man pages are only needed by the curl tool / system installs
         option(BUILD_LIBCURL_DOCS "" OFF)
         option(ENABLE_CURL_MANUAL "" OFF)
-        option(HTTP_ONLY "" ON)
         option(CURL_ZLIB "" OFF)
-        option(CMAKE_USE_OPENSSL "" OFF)
         # don't let curl's install() rules (headers, libcurl.a, curl-config,
         # pkg-config, CMake package, man pages) leak into the game install
         option(CURL_DISABLE_INSTALL "" ON)

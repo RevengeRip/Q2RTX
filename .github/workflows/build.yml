@@ -45,7 +45,7 @@ jobs:
 
   build-linux-x86_64:
     runs-on: ubuntu-latest
-    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
+    container: registry.gitlab.steamos.cloud/steamrt/steamrt4/sdk:latest
 
     steps:
     - name: Setup variables
