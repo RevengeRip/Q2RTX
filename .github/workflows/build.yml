@@ -67,21 +67,21 @@ jobs:
     - name: Configure
       run: |
         ${{ env.CMAKE }} --version
-        ${{ env.CMAKE }} -B ${{github.workspace}}/build -GNinja -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DCONFIG_BUILD_GLSLANG=ON -DCONFIG_FLAT_INSTALL=ON -DUSE_SYSTEM_ZLIB=OFF -DUSE_SYSTEM_OPENAL=OFF -DUSE_SYSTEM_CURL=OFF -DUSE_SYSTEM_SDL3=OFF
+        ${{ env.CMAKE }} -B build -GNinja -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DCONFIG_BUILD_GLSLANG=ON -DCONFIG_FLAT_INSTALL=ON -DUSE_SYSTEM_ZLIB=OFF -DUSE_SYSTEM_OPENAL=OFF -DUSE_SYSTEM_CURL=OFF -DUSE_SYSTEM_SDL3=OFF
 
     - name: Build Game
       run: |
-        cd ${{github.workspace}}/build
+        cd build
         ninja
 
     - name: Install
-      run: ${{ env.CMAKE }} --install ${{github.workspace}}/build --prefix ${{github.workspace}}/install
+      run: ${{ env.CMAKE }} --install build --prefix install
 
     - name: Copy Rogue data
-      run: cp -r ${{github.workspace}}/rogue ${{github.workspace}}/install/
+      run: cp -r rogue install/
 
     - name: Upload
       uses: actions/upload-artifact@v4
       with:
         name: q2rtx-linux-x86_64-${{env.GITHUB_SHA_SHORT}}
-        path: ${{github.workspace}}/install
+        path: install
