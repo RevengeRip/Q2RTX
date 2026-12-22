@@ -131,6 +131,24 @@ static const keyname_t keynames[] = {
     K(MWHEELRIGHT),
     K(MWHEELLEFT),
 
+    K(PAD_A),
+    K(PAD_B),
+    K(PAD_X),
+    K(PAD_Y),
+    K(PAD_BACK),
+    K(PAD_GUIDE),
+    K(PAD_START),
+    K(PAD_L3),
+    K(PAD_R3),
+    K(PAD_LB),
+    K(PAD_RB),
+    K(PAD_DPAD_UP),
+    K(PAD_DPAD_DOWN),
+    K(PAD_DPAD_LEFT),
+    K(PAD_DPAD_RIGHT),
+    K(PAD_LT),
+    K(PAD_RT),
+
     {"SEMICOLON", ';'}, // because a raw semicolon seperates commands
 
     {NULL, 0}
@@ -917,5 +935,18 @@ void Key_WaitKey(keywaitcb_t wait, void *arg)
 {
     key_wait_cb = wait;
     key_wait_arg = arg;
+}
+
+/*
+==================
+Key_IsWaitingKey
+
+Returns true while a key binding capture is in progress (the key binding
+menus wait for the next key press).
+==================
+*/
+bool Key_IsWaitingKey(void)
+{
+    return key_wait_cb != NULL;
 }
 

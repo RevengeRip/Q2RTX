@@ -4,6 +4,19 @@
 
 **New Features:**
 
+  * Added game controller (gamepad) support via the SDL3 gamepad API. The
+    left stick moves, the right stick looks, and the buttons act as ordinary
+    bindable keys (the `PAD_*` virtual keys) with sensible defaults (attack,
+    jump, use, swim down, weapon switching, inventory, game menu); in menus
+    the dpad navigates, south selects and east backs out. Hot-plugging is
+    supported. New console variables: `in_gamepad`, `in_gamepad_movespeed`,
+    `in_gamepad_lookspeed`, `in_gamepad_movedeadzone` and
+    `in_gamepad_lookdeadzone`. A new "Controller Setup" menu (Options ->
+    Input Setup) enables/disables the gamepad and configures the stick
+    sensitivities and dead zones, and the gamepad buttons are listed in the
+    key binding menus, where they can be rebound (pressing a gamepad button
+    while binding captures it).
+
   * HDR output is now fully automatic: the engine queries the display's HDR
     capabilities and luminance targets through SDL (on Wayland, from the
     color management protocol's preferred image description; on Windows, from

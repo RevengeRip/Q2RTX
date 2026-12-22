@@ -255,7 +255,22 @@ static void Keybind_Draw(menuKeybind_t *k)
 
 static void Keybind_Push(menuKeybind_t *k)
 {
-    int key = Key_EnumBindings(0, k->cmd);
+    int key;
+
+    if (k->key >= 0) {
+        // key-centric row: show whatever command is bound to this key
+        const char *binding = Key_GetBindingForKey(k->key);
+
+        k->altbinding[0] = 0;
+        if (!binding || !binding[0]) {
+            Q_strlcpy(k->binding, "unbound", sizeof(k->binding));
+        } else {
+            Q_strlcpy(k->binding, binding, sizeof(k->binding));
+        }
+        return;
+    }
+
+    key = Key_EnumBindings(0, k->cmd);
 
     k->altbinding[0] = 0;
     if (key == -1) {
@@ -330,13 +345,54 @@ static bool keybind_cb(void *arg, int key)
     return false;
 }
 
+// key binding capture for key-centric rows (gamepad buttons): the pressed
+// key and the row's key exchange commands, so a button can be rebound to
+// whatever the pressed key does, and vice versa
+static bool Padkeybind_cb(void *arg, int key)
+{
+    menuKeybind_t *k = arg;
+    menuFrameWork_t *menu = k->generic.parent;
+    const char *src;
+
+    // console key is hardcoded
+    if (key == '`') {
+        UI_StartSound(QMS_BEEP);
+        return false;
+    }
+
+    // menu key is hardcoded; escape cancels
+    if (key != K_ESCAPE && key != k->key) {
+        if (k->cmd[0]) {
+            // move this button's command to the pressed key
+            Key_SetBinding(key, k->cmd);
+            Key_SetBinding(k->key, NULL);
+        } else {
+            // move the pressed key's command to this button
+            src = Key_GetBindingForKey(key);
+            if (src && src[0]) {
+                Key_SetBinding(k->key, src);
+                Key_SetBinding(key, NULL);
+            }
+        }
+    }
+
+    Keybind_Update(menu);
+
+    menu->keywait = false;
+    menu->status = k->generic.status;
+    Key_WaitKey(NULL, NULL);
+
+    UI_StartSound(QMS_OUT);
+    return false;
+}
+
 static menuSound_t Keybind_DoEnter(menuKeybind_t *k)
 {
     menuFrameWork_t *menu = k->generic.parent;
 
     menu->keywait = true;
     menu->status = k->altstatus;
-    Key_WaitKey(keybind_cb, k);
+    Key_WaitKey(k->key >= 0 ? Padkeybind_cb : keybind_cb, k);
     return QMS_IN;
 }
 
@@ -349,7 +405,12 @@ static menuSound_t Keybind_Key(menuKeybind_t *k, int key)
     }
 
     if (key == K_BACKSPACE || key == K_DEL) {
-        Keybind_Remove(k->cmd);
+        if (k->key >= 0) {
+            // key-centric row: clear just this key's binding
+            Key_SetBinding(k->key, NULL);
+        } else {
+            Keybind_Remove(k->cmd);
+        }
         Keybind_Update(menu);
         return QMS_IN;
     }

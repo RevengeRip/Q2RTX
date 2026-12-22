@@ -132,6 +132,8 @@ void IN_Frame(void)
     if (input.modified) {
         IN_Restart_f();
     }
+
+    GPAD_Frame();
 }
 
 /*
@@ -153,6 +155,8 @@ IN_Shutdown
 */
 void IN_Shutdown(void)
 {
+    GPAD_Shutdown();
+
     if (in_grab) {
         in_grab->changed = NULL;
     }
@@ -181,6 +185,9 @@ IN_Init
 */
 void IN_Init(void)
 {
+    // gamepad input is independent of the mouse/keyboard setup below
+    GPAD_Init();
+
     in_enable = Cvar_Get("in_enable", "1", 0);
     in_enable->changed = in_changed_hard;
     if (!in_enable->integer) {
@@ -527,6 +534,17 @@ static void CL_AdjustAngles(int msec)
 
     cl.viewangles[PITCH] -= speed * cl_pitchspeed->value * CL_KeyState(&in_lookup);
     cl.viewangles[PITCH] += speed * cl_pitchspeed->value * CL_KeyState(&in_lookdown);
+
+    // add gamepad right stick look
+    if (gpad_state.yaw || gpad_state.pitch) {
+        Cvar_ClampValue(in_gamepad_lookspeed, 0, 10);
+
+        cl.viewangles[YAW] -= speed * cl_yawspeed->value *
+                              in_gamepad_lookspeed->value * gpad_state.yaw;
+        cl.viewangles[PITCH] += speed * cl_pitchspeed->value *
+                                in_gamepad_lookspeed->value * gpad_state.pitch *
+                                (m_invert->integer ? -1.0f : 1.0f);
+    }
 }
 
 /*
@@ -552,6 +570,14 @@ static void CL_BaseMove(vec3_t move)
     if (!(in_klook.state & 1)) {
         move[0] += cl_forwardspeed->value * CL_KeyState(&in_forward);
         move[0] -= cl_forwardspeed->value * CL_KeyState(&in_back);
+    }
+
+    // add analog gamepad movement
+    if (gpad_state.forward || gpad_state.side) {
+        Cvar_ClampValue(in_gamepad_movespeed, 0, 10);
+
+        move[0] += cl_forwardspeed->value * in_gamepad_movespeed->value * gpad_state.forward;
+        move[1] += cl_sidespeed->value * in_gamepad_movespeed->value * gpad_state.side;
     }
 
 // adjust for speed key / running
@@ -755,7 +781,7 @@ void CL_FinalizeCmd(void)
     if (in_use.state & 3)
         cl.cmd.buttons |= BUTTON_USE;
 
-    if (cls.key_dest == KEY_GAME && Key_AnyKeyDown()) {
+    if (cls.key_dest == KEY_GAME && (Key_AnyKeyDown() || gpad_state.any)) {
         cl.cmd.buttons |= BUTTON_ANY;
     }
 

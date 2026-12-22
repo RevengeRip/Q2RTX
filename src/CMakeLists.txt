@@ -94,6 +94,7 @@ SET(SRC_CLIENT
 	client/download.c
 	client/effects.c
 	client/entities.c
+	client/gamepad.c
 	client/gtv.c
 	client/input.c
 	client/keys.c

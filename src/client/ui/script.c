@@ -369,7 +369,75 @@ static void Parse_Bind(menuFrameWork_t *menu)
     k->generic.name = UI_CopyString(Cmd_Argv(cmd_optind));
     k->generic.uiFlags = UI_CENTER;
     k->generic.status = UI_CopyString(status);
+    k->key = -1;
     k->cmd = UI_CopyString(Cmd_ArgsFrom(cmd_optind + 1));
+    k->altstatus = UI_CopyString(altstatus);
+
+    Menu_AddItem(menu, k);
+}
+
+// padbind [-s <status>] [-S <altstatus>] <key> <name> [command]
+//
+// Like "bind", but the row is keyed by a specific (gamepad) key instead of
+// a command: it shows whatever command is bound to that key. With a command
+// argument, pressing another key while capturing moves the command to that
+// key; without one, pressing a key moves that key's command to this button.
+static void Parse_PadBind(menuFrameWork_t *menu)
+{
+    static const cmd_option_t o_bind[] = {
+        { "s:", "status" },
+        { "S:", "altstatus" },
+        { NULL }
+    };
+    menuKeybind_t *k;
+    const char *status = NULL, *altstatus = NULL;
+    int c, key;
+
+    while ((c = Cmd_ParseOptions(o_bind)) != -1) {
+        switch (c) {
+        case 's':
+            status = cmd_optarg;
+            break;
+        case 'S':
+            altstatus = cmd_optarg;
+            break;
+        default:
+            return;
+        }
+    }
+
+    if (Cmd_Argc() - cmd_optind < 2) {
+        Com_Printf("Usage: %s [-s <status>] [-S <altstatus>] <key> <name> [command]\n", Cmd_Argv(0));
+        return;
+    }
+
+    key = Key_StringToKeynum(Cmd_Argv(cmd_optind));
+    if (key < 0) {
+        Com_Printf("\"%s\" isn't a valid key\n", Cmd_Argv(cmd_optind));
+        return;
+    }
+
+    k = UI_Mallocz(sizeof(*k));
+    k->generic.type = MTYPE_KEYBIND;
+    k->generic.name = UI_CopyString(Cmd_Argv(cmd_optind + 1));
+    k->generic.uiFlags = UI_CENTER;
+    k->key = key;
+    if (Cmd_Argc() - cmd_optind > 2) {
+        k->cmd = UI_CopyString(Cmd_ArgsFrom(cmd_optind + 2));
+    } else {
+        k->cmd = UI_CopyString("");
+    }
+
+    if (!status) {
+        status = k->cmd[0] ? "Press Enter to change, Backspace to clear"
+                           : "Unbound - press Enter, then a key to move its command here";
+    }
+    if (!altstatus) {
+        altstatus = k->cmd[0] ? "Press the key or button to bind to this action, Escape to cancel"
+                              : "Press the key whose command to move here, Escape to cancel";
+    }
+
+    k->generic.status = UI_CopyString(status);
     k->altstatus = UI_CopyString(altstatus);
 
     Menu_AddItem(menu, k);
@@ -734,6 +802,8 @@ static bool Parse_File(const char *path, int depth)
                     Parse_Bitmap(menu);
                 } else if (!strcmp(cmd, "bind")) {
                     Parse_Bind(menu);
+                } else if (!strcmp(cmd, "padbind")) {
+                    Parse_PadBind(menu);
                 } else if (!strcmp(cmd, "savegame")) {
                     Parse_Savegame(menu, MTYPE_SAVEGAME);
                 } else if (!strcmp(cmd, "loadgame")) {

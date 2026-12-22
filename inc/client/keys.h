@@ -112,6 +112,28 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #define K_MWHEELLEFT    213
 #define K_MOUSELAST     213
 
+// gamepad buttons generate virtual keys (Xbox layout names, see gamepad.c);
+// they are ordinary bindable keys, just like mouse buttons
+#define K_PADFIRST      214
+#define K_PAD_A         214     // south (A / cross)
+#define K_PAD_B         215     // east (B / circle)
+#define K_PAD_X         216     // west (X / square)
+#define K_PAD_Y         217     // north (Y / triangle)
+#define K_PAD_BACK      218     // back / select (share)
+#define K_PAD_GUIDE     219     // guide (PS / Xbox button)
+#define K_PAD_START     220     // start / options
+#define K_PAD_L3        221     // left stick click
+#define K_PAD_R3        222     // right stick click
+#define K_PAD_LB        223     // left shoulder (L1)
+#define K_PAD_RB        224     // right shoulder (R1)
+#define K_PAD_DPAD_UP   225
+#define K_PAD_DPAD_DOWN 226
+#define K_PAD_DPAD_LEFT 227
+#define K_PAD_DPAD_RIGHT 228
+#define K_PAD_LT        229     // left trigger (L2)
+#define K_PAD_RT        230     // right trigger (R2)
+#define K_PADLAST       230
+
 typedef enum keydest_e {
     KEY_GAME    = 0,
     KEY_CONSOLE = BIT(0),
@@ -145,3 +167,4 @@ int     Key_EnumBindings(int key, const char *binding);
 void    Key_WriteBindings(qhandle_t f);
 
 void    Key_WaitKey(keywaitcb_t wait, void *arg);
+bool    Key_IsWaitingKey(void);

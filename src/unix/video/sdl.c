@@ -27,6 +27,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "common/files.h"
 #include "common/zone.h"
 #include "client/client.h"
+#include "client/gamepad.h"
 #include "client/input.h"
 #include "client/keys.h"
 #include "client/ui.h"
@@ -668,6 +669,10 @@ static void pump_events(void)
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             mouse_wheel_event(&event.wheel);
+            break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            GPAD_DeviceEvent(event.type, event.gdevice.which);
             break;
         }
     }

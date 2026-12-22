@@ -266,6 +266,10 @@ typedef struct menuKeybind_s {
     menuCommon_t    generic;
     char            binding[32];
     char            altbinding[32];
+    int             key;        // >= 0: key-centric row showing the command
+                                // bound to this key (gamepad buttons),
+                                // -1: command-centric row showing the keys
+                                // bound to this command
     char            *cmd;
     char            *altstatus;
 } menuKeybind_t;

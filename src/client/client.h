@@ -45,6 +45,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "system/system.h"
 
 #include "client/client.h"
+#include "client/gamepad.h"
 #include "client/input.h"
 #include "client/keys.h"
 #include "client/sound/sound.h"

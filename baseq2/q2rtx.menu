@@ -44,6 +44,7 @@ begin <menuname>
    toggle <name> <cvar> [~][bit]
 
    bind <name> <command>
+   padbind [-s <status>] [-S <altstatus>] <key> <name> [command]
    action <name> <command>
    bitmap <image> <command>
    savegame <slot>
@@ -495,6 +496,24 @@ begin input
     toggle "free look" freelook
     blank
     toggle "always run" cl_run
+    blank
+    action "controller setup" pushmenu controller
+end
+
+begin controller
+    background #212F3CD0
+    style --compact
+    title "Controller Setup"
+    blank
+    toggle "enable gamepad" in_gamepad
+    blank
+    range -f "%.1f" "left stick sensitivity" in_gamepad_movespeed 0.1 5 0.1
+    range -f "%.1f" "right stick sensitivity" in_gamepad_lookspeed 0.1 10 0.1
+    blank
+    range -f "%.2f" "left stick dead zone" in_gamepad_movedeadzone 0 0.5 0.05
+    range -f "%.2f" "right stick dead zone" in_gamepad_lookdeadzone 0 0.5 0.05
+    blank
+    action "back" popmenu
 end
 
 begin keys
@@ -517,6 +536,14 @@ begin keys
     bind "drop item" invdrop
     bind "prev item" invprev
     bind "next item" invnext
+    blank
+    // gamepad buttons (rebindable; see gamepad.c for the K_PAD_* keys)
+    padbind PAD_RT "pad right trigger" +attack
+    padbind PAD_A "pad A" +moveup
+    padbind PAD_B "pad B" +use
+    padbind PAD_LT "pad left trigger" +movedown
+    padbind PAD_L3 "pad left stick click"
+    padbind PAD_R3 "pad right stick click"
     blank
     action "legacy keys..." pushmenu keys_legacy
 end
@@ -543,6 +570,15 @@ begin keys_function
     bind "next time of day" next_sun
     bind "score table" score
     bind "chat" messagemode
+    blank
+    // gamepad buttons (rebindable; see gamepad.c for the K_PAD_* keys)
+    padbind PAD_START "pad start" "pushmenu game"
+    padbind PAD_BACK "pad back"
+    padbind PAD_GUIDE "pad guide"
+    padbind PAD_DPAD_UP "pad dpad up"
+    padbind PAD_DPAD_DOWN "pad dpad down"
+    padbind PAD_DPAD_LEFT "pad dpad left"
+    padbind PAD_DPAD_RIGHT "pad dpad right"
 end
 
 begin keys_legacy
@@ -587,4 +623,10 @@ begin weapons
     bind "invulnerability" "use invulnerability"
     bind "power shield" "use power shield"
     bind "flashlight" "toggle cl_flashlight"
+    blank
+    // gamepad buttons (rebindable; see gamepad.c for the K_PAD_* keys)
+    padbind PAD_LB "pad left shoulder" weapprev
+    padbind PAD_RB "pad right shoulder" weapnext
+    padbind PAD_X "pad X" weaplast
+    padbind PAD_Y "pad Y" inven
 end

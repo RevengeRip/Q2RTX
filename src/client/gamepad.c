@@ -1,0 +1,578 @@
+/*
+Copyright (C) 2025 The Quake II RTX Authors
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program; if not, write to the Free Software Foundation, Inc.,
+51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+*/
+
+//
+// gamepad.c -- game controller support via the SDL3 gamepad API
+//
+
+#include "client.h"
+
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_init.h>
+
+/*
+===============================================================================
+
+GAMEPAD SUPPORT
+
+The gamepad state is polled once per frame from IN_Frame(). Analog sticks
+feed the movement/look code in input.c through the gpad_state structure.
+
+Digital buttons are virtual keys (K_PAD_* in keys.h), so they are ordinary
+bindable keys: pressing one sends a key event, and whatever command is bound
+to that key is executed through the normal key machinery (kbuttons for held
+commands, plain commands otherwise). The default bindings are applied on
+initialization for keys that aren't bound yet, and can be changed in the key
+binding menus (Options -> input setup / action key bindings / weapon and item
+bindings / function key bindings), where gamepad buttons can also be captured
+by pressing them.
+
+Default button mapping (Xbox layout / PlayStation layout):
+
+    right trigger (R2)       +attack
+    left trigger  (L2)       +movedown (swim down / descend)
+    south     (A / Cross)    +moveup (jump / swim up)
+    east      (B / Circle)   +use
+    west      (X / Square)   weaplast
+    north     (Y / Triangle) inven
+    left btn  (LB / L1)      weapprev
+    right btn (RB / R1)      weapnext
+    start     (Options)      open the game menu
+
+In menus, the dpad navigates (with auto-repeat), south selects (enter), east
+backs out (escape), and start does nothing; while a key binding capture is in
+progress, buttons are passed through as raw key events so that they can be
+rebound (east and start cancel the capture, like escape on keyboard).
+
+Left stick moves, right stick looks. Triggers act as buttons once pressed
+past 50%. Sticks go through a radial dead zone with rescaling.
+
+Console variables:
+
+    in_gamepad                enable/disable gamepad input (default 1)
+    in_gamepad_movespeed      left stick sensitivity, movement speed
+                              multiplier (default 1)
+    in_gamepad_lookspeed      right stick sensitivity, applied on top of
+                              cl_yawspeed/cl_pitchspeed (default 2)
+    in_gamepad_movedeadzone   left stick dead zone, 0..0.5 (default 0.15)
+    in_gamepad_lookdeadzone   right stick dead zone, 0..0.5 (default 0.15)
+
+===============================================================================
+*/
+
+#define GPAD_TRIGGER_DOWN     0.5f    // trigger press threshold (normalized axis)
+#define GPAD_REPEAT_DELAY     350     // ms before menu key auto-repeat kicks in
+#define GPAD_REPEAT_TIME      70      // ms between auto-repeat menu key events
+
+#define GPAD_CONTEXT_NONE     0
+#define GPAD_CONTEXT_GAME     1
+#define GPAD_CONTEXT_MENU     2
+
+// physical buttons, tracked for edge detection; each maps to a K_PAD_*
+// virtual key, so buttons are ordinary bindable keys
+enum {
+    GPAD_BTN_RT,         // right trigger
+    GPAD_BTN_LT,         // left trigger
+    GPAD_BTN_A,          // south (A / cross)
+    GPAD_BTN_B,          // east (B / circle)
+    GPAD_BTN_X,          // west (X / square)
+    GPAD_BTN_Y,          // north (Y / triangle)
+    GPAD_BTN_LB,         // left shoulder
+    GPAD_BTN_RB,         // right shoulder
+    GPAD_BTN_BACK,       // back / select
+    GPAD_BTN_GUIDE,      // guide (PS / Xbox button)
+    GPAD_BTN_START,      // start / options
+    GPAD_BTN_L3,         // left stick click
+    GPAD_BTN_R3,         // right stick click
+    GPAD_BTN_DPAD_UP,
+    GPAD_BTN_DPAD_DOWN,
+    GPAD_BTN_DPAD_LEFT,
+    GPAD_BTN_DPAD_RIGHT,
+    GPAD_BTN_COUNT
+};
+
+// virtual key for each physical button (same order as the enum above)
+static const int gpad_keymap[GPAD_BTN_COUNT] = {
+    K_PAD_RT,
+    K_PAD_LT,
+    K_PAD_A,
+    K_PAD_B,
+    K_PAD_X,
+    K_PAD_Y,
+    K_PAD_LB,
+    K_PAD_RB,
+    K_PAD_BACK,
+    K_PAD_GUIDE,
+    K_PAD_START,
+    K_PAD_L3,
+    K_PAD_R3,
+    K_PAD_DPAD_UP,
+    K_PAD_DPAD_DOWN,
+    K_PAD_DPAD_LEFT,
+    K_PAD_DPAD_RIGHT
+};
+
+// default bindings, applied on initialization for keys that aren't bound
+// yet (so that user bindings from the config take precedence)
+static const struct {
+    int             key;
+    const char      *cmd;
+} gpad_defaults[] = {
+    { K_PAD_RT,      "+attack" },
+    { K_PAD_LT,      "+movedown" },
+    { K_PAD_A,       "+moveup" },
+    { K_PAD_B,       "+use" },
+    { K_PAD_X,       "weaplast" },
+    { K_PAD_Y,       "inven" },
+    { K_PAD_LB,      "weapprev" },
+    { K_PAD_RB,      "weapnext" },
+    { K_PAD_START,   "pushmenu game" }
+};
+
+#define GPAD_DEFAULT_COUNT    ((int)(sizeof(gpad_defaults) / sizeof(gpad_defaults[0])))
+
+typedef struct {
+    SDL_Gamepad *gamepad;
+    bool        inited;
+} gpad_t;
+
+// menu navigation keys with auto-repeat (dpad)
+typedef struct {
+    bool        down;
+    unsigned    next;   // time of the next auto-repeat event
+} gpad_repeat_t;
+
+static gpad_t gpad;
+gpad_state_t gpad_state;
+
+cvar_t *in_gamepad;
+cvar_t *in_gamepad_movespeed;
+cvar_t *in_gamepad_lookspeed;
+cvar_t *in_gamepad_movedeadzone;
+cvar_t *in_gamepad_lookdeadzone;
+
+// previous frame's state, for edge detection
+static struct {
+    int             context;
+    bool            btn[GPAD_BTN_COUNT];     // raw physical button states
+    gpad_repeat_t   repeat[4];               // dpad up, down, left, right
+    bool            menu_enter;              // south button as enter in menus
+} prev;
+
+/*
+================
+GPAD_Axis
+================
+*/
+static float GPAD_Axis(SDL_GamepadAxis axis)
+{
+    return SDL_GetGamepadAxis(gpad.gamepad, axis) / 32767.0f;
+}
+
+/*
+================
+GPAD_TriggerDown
+================
+*/
+static bool GPAD_TriggerDown(SDL_GamepadAxis axis)
+{
+    return GPAD_Axis(axis) > GPAD_TRIGGER_DOWN;
+}
+
+/*
+================
+GPAD_DeadzoneStick
+
+Radial dead zone with rescaling: the area inside the dead zone circle maps
+to zero, the rest of the stick keeps its full range and diagonal input is
+clamped to a unit circle.
+================
+*/
+static void GPAD_DeadzoneStick(float *x, float *y, float dz)
+{
+    float mag = sqrtf(*x * *x + *y * *y);
+
+    if (mag < dz) {
+        *x = 0;
+        *y = 0;
+        return;
+    }
+
+    // remap the magnitude from [dz .. 1] to [0 .. 1], then clamp diagonals
+    mag = (mag - dz) / (mag * (1.0f - dz));
+    *x *= mag;
+    *y *= mag;
+
+    mag = sqrtf(*x * *x + *y * *y);
+    if (mag > 1.0f) {
+        *x /= mag;
+        *y /= mag;
+    }
+}
+
+/*
+================
+GPAD_SetDefaultBindings
+
+Applies the default button bindings for keys that aren't bound yet, so that
+bindings restored from the config take precedence.
+================
+*/
+static void GPAD_SetDefaultBindings(void)
+{
+    int i;
+
+    for (i = 0; i < GPAD_DEFAULT_COUNT; i++) {
+        if (!Key_GetBindingForKey(gpad_defaults[i].key)) {
+            Key_SetBinding(gpad_defaults[i].key, gpad_defaults[i].cmd);
+        }
+    }
+}
+
+/*
+================
+GPAD_EscapePair
+
+Sends a complete escape key press (down followed by up) on a button's
+rising edge. The engine's escape handling only acts on key down events,
+but the key down state must be cleared again or the hardcoded escape
+handling would stop working (it ignores autorepeats).
+================
+*/
+static void GPAD_EscapePair(bool down, int idx)
+{
+    if (down && !prev.btn[idx]) {
+        Key_Event(K_ESCAPE, true, com_eventTime);
+        Key_Event(K_ESCAPE, false, com_eventTime);
+    }
+}
+
+/*
+================
+GPAD_RepeatKey
+
+Holds a menu key down while the button is held, with auto-repeat.
+================
+*/
+static void GPAD_RepeatKey(gpad_repeat_t *rep, bool down, int key)
+{
+    unsigned t = com_eventTime;
+
+    if (down) {
+        if (!rep->down) {
+            rep->down = true;
+            rep->next = t + GPAD_REPEAT_DELAY;
+            Key_Event(key, true, t);
+        } else if (t >= rep->next) {
+            rep->next = t + GPAD_REPEAT_TIME;
+            Key_Event(key, true, t);
+        }
+    } else if (rep->down) {
+        rep->down = false;
+        Key_Event(key, false, t);
+    }
+}
+
+/*
+================
+GPAD_ReleaseAll
+
+Releases everything that was held or pressed down in the previous context,
+so that no button or key stays stuck when the context changes (game <->
+menus), the gamepad is disconnected or input gets disabled. The raw
+physical button states are intentionally kept so that buttons held across
+the transition don't re-trigger.
+================
+*/
+static void GPAD_ReleaseAll(void)
+{
+    int i;
+
+    // release the virtual keys the engine still considers down, so that
+    // held buttons don't stay held across the context switch
+    for (i = 0; i < GPAD_BTN_COUNT; i++) {
+        if (Key_IsDown(gpad_keymap[i])) {
+            Key_Event(gpad_keymap[i], false, com_eventTime);
+        }
+    }
+
+    GPAD_RepeatKey(&prev.repeat[0], false, K_UPARROW);
+    GPAD_RepeatKey(&prev.repeat[1], false, K_DOWNARROW);
+    GPAD_RepeatKey(&prev.repeat[2], false, K_LEFTARROW);
+    GPAD_RepeatKey(&prev.repeat[3], false, K_RIGHTARROW);
+
+    if (prev.menu_enter) {
+        prev.menu_enter = false;
+        Key_Event(K_ENTER, false, com_eventTime);
+    }
+}
+
+/*
+================
+GPAD_GetContext
+================
+*/
+static int GPAD_GetContext(void)
+{
+    if (!gpad.inited || !gpad.gamepad || !in_gamepad->integer) {
+        return GPAD_CONTEXT_NONE;
+    }
+
+    if (cls.active != ACT_ACTIVATED) {
+        return GPAD_CONTEXT_NONE;    // the window doesn't have focus
+    }
+
+    if (cls.key_dest == KEY_GAME) {
+        return GPAD_CONTEXT_GAME;
+    }
+
+    if (cls.key_dest & (KEY_MENU | KEY_CONSOLE | KEY_MESSAGE)) {
+        return GPAD_CONTEXT_MENU;
+    }
+
+    return GPAD_CONTEXT_NONE;
+}
+
+/*
+================
+GPAD_Init
+================
+*/
+void GPAD_Init(void)
+{
+    SDL_JoystickID *gamepads;
+    int num_gamepads = 0;
+    int i;
+
+    if (gpad.inited) {
+        return;
+    }
+
+    in_gamepad = Cvar_Get("in_gamepad", "1", CVAR_ARCHIVE);
+    in_gamepad_movespeed = Cvar_Get("in_gamepad_movespeed", "1", CVAR_ARCHIVE);
+    in_gamepad_lookspeed = Cvar_Get("in_gamepad_lookspeed", "2", CVAR_ARCHIVE);
+    in_gamepad_movedeadzone = Cvar_Get("in_gamepad_movedeadzone", "0.15", CVAR_ARCHIVE);
+    in_gamepad_lookdeadzone = Cvar_Get("in_gamepad_lookdeadzone", "0.15", CVAR_ARCHIVE);
+
+    GPAD_SetDefaultBindings();
+
+    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {
+        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+            Com_DPrintf("Couldn't initialize SDL gamepad subsystem: %s\n",
+                        SDL_GetError());
+        }
+    }
+
+    gpad.inited = true;
+
+    // open the first connected gamepad; hot-plugged controllers are picked
+    // up through gamepad events (see GPAD_DeviceEvent)
+    gamepads = SDL_GetGamepads(&num_gamepads);
+    if (gamepads) {
+        for (i = 0; i < num_gamepads; i++) {
+            gpad.gamepad = SDL_OpenGamepad(gamepads[i]);
+            if (gpad.gamepad) {
+                Com_Printf("Using gamepad: %s\n", SDL_GetGamepadName(gpad.gamepad));
+                break;
+            }
+        }
+        SDL_free(gamepads);
+    }
+
+    if (!gpad.gamepad) {
+        Com_DPrintf("No gamepad found.\n");
+    }
+}
+
+/*
+================
+GPAD_Shutdown
+================
+*/
+void GPAD_Shutdown(void)
+{
+    if (gpad.gamepad) {
+        SDL_CloseGamepad(gpad.gamepad);
+        gpad.gamepad = NULL;
+    }
+
+    gpad.inited = false;
+
+    GPAD_ReleaseAll();
+
+    memset(&gpad_state, 0, sizeof(gpad_state));
+}
+
+/*
+================
+GPAD_DeviceEvent
+
+Handles SDL_EVENT_GAMEPAD_ADDED / SDL_EVENT_GAMEPAD_REMOVED events fed in
+by the video backend's event pump.
+================
+*/
+void GPAD_DeviceEvent(int type, unsigned int which)
+{
+    if (!gpad.inited) {
+        return;
+    }
+
+    if (type == SDL_EVENT_GAMEPAD_ADDED) {
+        if (!gpad.gamepad) {
+            gpad.gamepad = SDL_OpenGamepad((SDL_JoystickID)which);
+            if (gpad.gamepad) {
+                Com_Printf("Gamepad connected: %s\n",
+                           SDL_GetGamepadName(gpad.gamepad));
+            } else {
+                Com_DPrintf("Couldn't open gamepad %u: %s\n",
+                            which, SDL_GetError());
+            }
+        }
+    } else if (type == SDL_EVENT_GAMEPAD_REMOVED) {
+        if (gpad.gamepad && SDL_GetGamepadID(gpad.gamepad) == (SDL_JoystickID)which) {
+            Com_Printf("Gamepad disconnected.\n");
+            SDL_CloseGamepad(gpad.gamepad);
+            gpad.gamepad = NULL;
+        }
+    }
+}
+
+/*
+================
+GPAD_Frame
+================
+*/
+void GPAD_Frame(void)
+{
+    bool btn[GPAD_BTN_COUNT];
+    int context;
+    int i;
+
+    // clear the analog state; it is refilled below when active
+    gpad_state.forward = 0;
+    gpad_state.side = 0;
+    gpad_state.yaw = 0;
+    gpad_state.pitch = 0;
+    gpad_state.any = false;
+
+    context = GPAD_GetContext();
+
+    if (context != prev.context) {
+        if (prev.context != GPAD_CONTEXT_NONE) {
+            GPAD_ReleaseAll();
+        }
+        prev.context = context;
+    }
+
+    gpad_state.active = (context != GPAD_CONTEXT_NONE);
+
+    if (context == GPAD_CONTEXT_NONE) {
+        return;
+    }
+
+    // ---------------- read buttons ----------------
+
+    btn[GPAD_BTN_RT] = GPAD_TriggerDown(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+    btn[GPAD_BTN_LT] = GPAD_TriggerDown(SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+    btn[GPAD_BTN_A] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_SOUTH);
+    btn[GPAD_BTN_B] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_EAST);
+    btn[GPAD_BTN_X] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_WEST);
+    btn[GPAD_BTN_Y] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_NORTH);
+    btn[GPAD_BTN_LB] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    btn[GPAD_BTN_RB] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    btn[GPAD_BTN_BACK] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_BACK);
+    btn[GPAD_BTN_GUIDE] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_GUIDE);
+    btn[GPAD_BTN_START] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_START);
+    btn[GPAD_BTN_L3] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+    btn[GPAD_BTN_R3] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+    btn[GPAD_BTN_DPAD_UP] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    btn[GPAD_BTN_DPAD_DOWN] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    btn[GPAD_BTN_DPAD_LEFT] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    btn[GPAD_BTN_DPAD_RIGHT] = SDL_GetGamepadButton(gpad.gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+
+    // ---------------- game context ----------------
+
+    if (context == GPAD_CONTEXT_GAME) {
+        float lx = GPAD_Axis(SDL_GAMEPAD_AXIS_LEFTX);
+        float ly = GPAD_Axis(SDL_GAMEPAD_AXIS_LEFTY);
+        float rx = GPAD_Axis(SDL_GAMEPAD_AXIS_RIGHTX);
+        float ry = GPAD_Axis(SDL_GAMEPAD_AXIS_RIGHTY);
+
+        GPAD_DeadzoneStick(&lx, &ly, Q_clipf(in_gamepad_movedeadzone->value, 0.0f, 0.5f));
+        GPAD_DeadzoneStick(&rx, &ry, Q_clipf(in_gamepad_lookdeadzone->value, 0.0f, 0.5f));
+
+        // stick up is forward, stick down is backward
+        gpad_state.forward = -ly;
+        gpad_state.side = lx;
+        gpad_state.yaw = rx;
+        gpad_state.pitch = ry;
+
+        for (i = 0; i < GPAD_BTN_COUNT; i++) {
+            gpad_state.any |= btn[i];
+        }
+
+        // buttons are ordinary keys: send key events so that whatever is
+        // bound to them gets executed (see the key binding menus)
+        for (i = 0; i < GPAD_BTN_COUNT; i++) {
+            if (btn[i] != prev.btn[i]) {
+                Key_Event(gpad_keymap[i], btn[i], com_eventTime);
+            }
+        }
+    } else if (Key_IsWaitingKey()) {
+        // ---------------- menu context, binding capture ----------------
+
+        // a key binding capture is in progress: pass raw button events so
+        // that gamepad buttons can be bound from the key binding menus;
+        // east (B) and start cancel the capture, like escape on keyboard
+        for (i = 0; i < GPAD_BTN_COUNT; i++) {
+            if (btn[i] != prev.btn[i]) {
+                int key = gpad_keymap[i];
+
+                if (btn[i] && (i == GPAD_BTN_B || i == GPAD_BTN_START)) {
+                    key = K_ESCAPE;
+                }
+
+                Key_Event(key, btn[i], com_eventTime);
+            }
+        }
+    } else {
+        // ---------------- menu context ----------------
+
+        // dpad navigates menus
+        GPAD_RepeatKey(&prev.repeat[0], btn[GPAD_BTN_DPAD_UP], K_UPARROW);
+        GPAD_RepeatKey(&prev.repeat[1], btn[GPAD_BTN_DPAD_DOWN], K_DOWNARROW);
+        GPAD_RepeatKey(&prev.repeat[2], btn[GPAD_BTN_DPAD_LEFT], K_LEFTARROW);
+        GPAD_RepeatKey(&prev.repeat[3], btn[GPAD_BTN_DPAD_RIGHT], K_RIGHTARROW);
+
+        // south selects (enter), east backs out (escape)
+        if (btn[GPAD_BTN_A]) {
+            if (!prev.btn[GPAD_BTN_A] && !prev.menu_enter) {
+                prev.menu_enter = true;
+                Key_Event(K_ENTER, true, com_eventTime);
+            }
+        } else if (prev.menu_enter) {
+            prev.menu_enter = false;
+            Key_Event(K_ENTER, false, com_eventTime);
+        }
+
+        GPAD_EscapePair(btn[GPAD_BTN_B], GPAD_BTN_B);
+    }
+
+    // remember the raw physical states for next frame's edge detection
+    memcpy(prev.btn, btn, sizeof(btn));
+}
