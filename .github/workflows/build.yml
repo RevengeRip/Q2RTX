@@ -35,7 +35,7 @@ jobs:
 
     - name: Copy Rogue data
       shell: bash
-      run: cp -r ${{github.workspace}}/rogue ${{github.workspace}}/install/
+      run: cp -r rogue install/
 
     - name: Upload
       uses: actions/upload-artifact@v4
