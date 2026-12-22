@@ -764,6 +764,9 @@ create_swapchain(void)
 			                     : "scRGB extended linear",
 			qvk_format_to_string(qvk.surf_format.format),
 			qvk.hdr_peak_nits, qvk.hdr_reference_nits);
+	} else {
+		Com_Printf("SDR output mode: %s\n",
+			qvk_format_to_string(qvk.surf_format.format));
 	}
 
 	uint32_t num_present_modes = 0;
