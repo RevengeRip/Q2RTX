@@ -10,8 +10,11 @@
     jump, use, swim down, weapon switching, inventory, game menu); in menus
     the dpad navigates, south selects and east backs out. Hot-plugging is
     supported. New console variables: `in_gamepad`, `in_gamepad_movespeed`,
-    `in_gamepad_lookspeed`, `in_gamepad_movedeadzone` and
-    `in_gamepad_lookdeadzone`. A new "Controller Setup" menu (Options ->
+    `in_gamepad_lookspeed`, `in_gamepad_movedeadzone`,
+    `in_gamepad_lookdeadzone` and `in_gamepad_rumble`. Firing the local
+    player's weapon, taking damage and picking up items vibrate the
+    controller (toggleable with `in_gamepad_rumble` or in the Controller
+    Setup menu). A new "Controller Setup" menu (Options ->
     Input Setup) enables/disables the gamepad and configures the stick
     sensitivities and dead zones, and the gamepad buttons are listed in the
     key binding menus, where they can be rebound (pressing a gamepad button

@@ -62,6 +62,10 @@ rebound (east and start cancel the capture, like escape on keyboard).
 Left stick moves, right stick looks. Triggers act as buttons once pressed
 past 50%. Sticks go through a radial dead zone with rescaling.
 
+The controller rumbles for gameplay feedback: firing the local player's
+weapon, taking damage and picking up items (see GPAD_Rumble and the call
+sites in effects.c / parse.c).
+
 Console variables:
 
     in_gamepad                enable/disable gamepad input (default 1)
@@ -71,6 +75,7 @@ Console variables:
                               cl_yawspeed/cl_pitchspeed (default 2)
     in_gamepad_movedeadzone   left stick dead zone, 0..0.5 (default 0.15)
     in_gamepad_lookdeadzone   right stick dead zone, 0..0.5 (default 0.15)
+    in_gamepad_rumble         enable/disable controller rumble (default 1)
 
 ===============================================================================
 */
@@ -146,6 +151,19 @@ static const struct {
 
 #define GPAD_DEFAULT_COUNT    ((int)(sizeof(gpad_defaults) / sizeof(gpad_defaults[0])))
 
+// rumble presets: low frequency (heavy motor), high frequency (light motor)
+// intensities normalized to 0..1, and the effect duration in ms; the caller
+// supplied scale multiplies the intensities
+static const struct {
+    float       low;
+    float       high;
+    unsigned    duration_ms;
+} gpad_rumble_presets[] = {
+    { 0.25f, 0.60f,  70 },   // GPAD_RUMBLE_SHOT: a short buzz per shot
+    { 0.80f, 0.40f, 200 },   // GPAD_RUMBLE_DAMAGE: a heavy thump, scaled
+    { 0.00f, 0.35f,  50 }    // GPAD_RUMBLE_PICKUP: a light tick
+};
+
 typedef struct {
     SDL_Gamepad *gamepad;
     bool        inited;
@@ -165,6 +183,7 @@ cvar_t *in_gamepad_movespeed;
 cvar_t *in_gamepad_lookspeed;
 cvar_t *in_gamepad_movedeadzone;
 cvar_t *in_gamepad_lookdeadzone;
+cvar_t *in_gamepad_rumble;
 
 // previous frame's state, for edge detection
 static struct {
@@ -324,6 +343,37 @@ static void GPAD_ReleaseAll(void)
 
 /*
 ================
+GPAD_Rumble
+
+Starts a rumble effect on the gamepad. "scale" (0..1) scales the effect
+intensity; each call cancels any previous effect. Does nothing when no
+gamepad is connected, input is disabled or rumble is turned off.
+================
+*/
+void GPAD_Rumble(gpad_rumble_t effect, float scale)
+{
+    unsigned low, high;
+
+    if (effect < 0 || effect >= GPAD_RUMBLE_COUNT ||
+        !gpad.inited || !gpad.gamepad || !gpad_state.active ||
+        !in_gamepad_rumble->integer) {
+        return;
+    }
+
+    scale = Q_clipf(scale, 0.0f, 1.0f);
+    if (scale <= 0.0f) {
+        return;
+    }
+
+    low = (unsigned)(gpad_rumble_presets[effect].low * scale * 65535.0f + 0.5f);
+    high = (unsigned)(gpad_rumble_presets[effect].high * scale * 65535.0f + 0.5f);
+
+    SDL_RumbleGamepad(gpad.gamepad, (Uint16)low, (Uint16)high,
+                      gpad_rumble_presets[effect].duration_ms);
+}
+
+/*
+================
 GPAD_GetContext
 ================
 */
@@ -368,6 +418,7 @@ void GPAD_Init(void)
     in_gamepad_lookspeed = Cvar_Get("in_gamepad_lookspeed", "2", CVAR_ARCHIVE);
     in_gamepad_movedeadzone = Cvar_Get("in_gamepad_movedeadzone", "0.15", CVAR_ARCHIVE);
     in_gamepad_lookdeadzone = Cvar_Get("in_gamepad_lookdeadzone", "0.15", CVAR_ARCHIVE);
+    in_gamepad_rumble = Cvar_Get("in_gamepad_rumble", "1", CVAR_ARCHIVE);
 
     GPAD_SetDefaultBindings();
 

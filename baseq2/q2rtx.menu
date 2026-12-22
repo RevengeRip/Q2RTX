@@ -506,6 +506,7 @@ begin controller
     title "Controller Setup"
     blank
     toggle "enable gamepad" in_gamepad
+    toggle "rumble" in_gamepad_rumble
     blank
     range -f "%.1f" "left stick sensitivity" in_gamepad_movespeed 0.1 5 0.1
     range -f "%.1f" "right stick sensitivity" in_gamepad_lookspeed 0.1 10 0.1

@@ -178,6 +178,12 @@ void CL_MuzzleFlash(void)
         CL_CheckEntityPresent(mz.entity, "muzzleflash");
 #endif
 
+    // gamepad rumble for the local player's own shots; client slot N
+    // corresponds to entity number N + 1 (see CL_DeltaFrame)
+    if (cl.clientNum >= 0 && mz.entity == cl.clientNum + 1) {
+        GPAD_Rumble(GPAD_RUMBLE_SHOT, 1.0f);
+    }
+
     pl = &cl_entities[mz.entity];
 
     dl = CL_AllocDlight(mz.entity);

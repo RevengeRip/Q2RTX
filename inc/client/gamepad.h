@@ -39,15 +39,25 @@ typedef struct {
 
 extern gpad_state_t gpad_state;
 
+// rumble effects; "scale" (0..1) scales the effect intensity
+typedef enum {
+    GPAD_RUMBLE_SHOT,      // the local player fired their weapon
+    GPAD_RUMBLE_DAMAGE,    // the local player took damage
+    GPAD_RUMBLE_PICKUP,    // the local player picked up an item
+    GPAD_RUMBLE_COUNT
+} gpad_rumble_t;
+
 extern cvar_t *in_gamepad;
 extern cvar_t *in_gamepad_movespeed;
 extern cvar_t *in_gamepad_lookspeed;
 extern cvar_t *in_gamepad_movedeadzone;
 extern cvar_t *in_gamepad_lookdeadzone;
+extern cvar_t *in_gamepad_rumble;
 
 void GPAD_Init(void);
 void GPAD_Shutdown(void);
 void GPAD_Frame(void);
+void GPAD_Rumble(gpad_rumble_t effect, float scale);
 
 // type is an SDL_EVENT_GAMEPAD_* event code, which is the gamepad device
 // instance id (kept as plain integers so this header stays SDL-free)

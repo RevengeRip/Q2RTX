@@ -189,6 +189,40 @@ static void CL_ParsePacketEntities(server_frame_t *oldframe,
     }
 }
 
+/*
+================
+CL_RumbleFeedback
+
+Gamepad feedback for events that are visible in the player state: damage
+taken (health loss) and item pickups. Armor loss is deliberately not
+tracked: the armor stat also oscillates while the power armor icon blinks,
+which would produce false rumble.
+================
+*/
+static void CL_RumbleFeedback(void)
+{
+    int health, pickup;
+
+    // skip cinematics and spectator mode, where the frame's player state
+    // belongs to another client
+    if (cl.clientNum < 0 || cl.frame.clientNum != cl.clientNum) {
+        return;
+    }
+
+    health = cl.oldframe.ps.stats[STAT_HEALTH] - cl.frame.ps.stats[STAT_HEALTH];
+    if (health > 0) {
+        // scale the rumble with the amount of damage taken
+        GPAD_Rumble(GPAD_RUMBLE_DAMAGE, Q_clipf(health / 50.0f, 0.3f, 1.0f));
+    }
+
+    // the game sets STAT_PICKUP_STRING on item pickup and clears it again
+    // after a few seconds, so a 0 -> non-zero transition means a pickup
+    pickup = cl.frame.ps.stats[STAT_PICKUP_STRING];
+    if (pickup && !cl.oldframe.ps.stats[STAT_PICKUP_STRING]) {
+        GPAD_Rumble(GPAD_RUMBLE_PICKUP, 1.0f);
+    }
+}
+
 static void CL_ParseFrame(int extrabits)
 {
     uint32_t bits, extraflags;
@@ -398,8 +432,10 @@ static void CL_ParseFrame(int extrabits)
 
     cls.demo.frames_read++;
 
-    if (!cls.demo.seeking)
+    if (!cls.demo.seeking) {
         CL_DeltaFrame();
+        CL_RumbleFeedback();
+    }
 }
 
 /*
