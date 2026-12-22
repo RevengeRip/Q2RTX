@@ -81,6 +81,10 @@ if(CONFIG_USE_CURL)
         option(BUILD_LIBCURL_DOCS "" OFF)
         option(ENABLE_CURL_MANUAL "" OFF)
         option(CURL_ZLIB "" OFF)
+        # libpsl feeds curl's cookie-engine public-suffix checks, which the
+        # game does not use; curl 8.24 makes it a hard requirement when on
+        # and it is not available on the Windows runners
+        option(CURL_USE_LIBPSL "" OFF)
         # don't let curl's install() rules (headers, libcurl.a, curl-config,
         # pkg-config, CMake package, man pages) leak into the game install
         option(CURL_DISABLE_INSTALL "" ON)
