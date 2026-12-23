@@ -8,8 +8,8 @@
     left stick moves, the right stick looks, and the buttons act as ordinary
     bindable keys (the `PAD_*` virtual keys) with sensible defaults (attack,
     jump, use, swim down, weapon switching, inventory, game menu); in menus
-    the dpad navigates, south selects and east backs out. Hot-plugging is
-    supported. New console variables: `in_gamepad`, `in_gamepad_movespeed`,
+    the dpad navigates, south selects and east or start backs out. Hot-plugging
+    is supported. New console variables: `in_gamepad`, `in_gamepad_movespeed`,
     `in_gamepad_lookspeed`, `in_gamepad_movedeadzone`,
     `in_gamepad_lookdeadzone` and `in_gamepad_rumble`. Firing the local
     player's weapon, taking damage and picking up items vibrate the

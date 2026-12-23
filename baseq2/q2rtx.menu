@@ -511,8 +511,8 @@ begin controller
     range -f "%.1f" "left stick sensitivity" in_gamepad_movespeed 0.1 5 0.1
     range -f "%.1f" "right stick sensitivity" in_gamepad_lookspeed 0.1 10 0.1
     blank
-    range -f "%.2f" "left stick dead zone" in_gamepad_movedeadzone 0 0.5 0.05
-    range -f "%.2f" "right stick dead zone" in_gamepad_lookdeadzone 0 0.5 0.05
+    range -f "%.2f" "left stick dead zone" in_gamepad_movedeadzone 0 0.5 0.01
+    range -f "%.2f" "right stick dead zone" in_gamepad_lookdeadzone 0 0.5 0.01
     blank
     action "back" popmenu
 end

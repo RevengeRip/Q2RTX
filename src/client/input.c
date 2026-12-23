@@ -572,12 +572,12 @@ static void CL_BaseMove(vec3_t move)
         move[0] -= cl_forwardspeed->value * CL_KeyState(&in_back);
     }
 
-    // add analog gamepad movement
+    // add analog gamepad movement; the dead zone and the left stick
+    // sensitivity response curve are applied in gamepad.c, and full stick
+    // deflection runs at full speed regardless of the sensitivity
     if (gpad_state.forward || gpad_state.side) {
-        Cvar_ClampValue(in_gamepad_movespeed, 0, 10);
-
-        move[0] += cl_forwardspeed->value * in_gamepad_movespeed->value * gpad_state.forward;
-        move[1] += cl_sidespeed->value * in_gamepad_movespeed->value * gpad_state.side;
+        move[0] += cl_forwardspeed->value * gpad_state.forward;
+        move[1] += cl_sidespeed->value * gpad_state.side;
     }
 
 // adjust for speed key / running

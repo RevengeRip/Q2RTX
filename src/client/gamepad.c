@@ -52,15 +52,19 @@ Default button mapping (Xbox layout / PlayStation layout):
     north     (Y / Triangle) inven
     left btn  (LB / L1)      weapprev
     right btn (RB / R1)      weapnext
-    start     (Options)      open the game menu
+    start     (Options)      open the game menu / back out of menus
 
-In menus, the dpad navigates (with auto-repeat), south selects (enter), east
-backs out (escape), and start does nothing; while a key binding capture is in
-progress, buttons are passed through as raw key events so that they can be
-rebound (east and start cancel the capture, like escape on keyboard).
+In menus, the dpad navigates (with auto-repeat), south selects (enter), and
+east and start back out (escape); while a key binding capture is in progress,
+buttons are passed through as raw key events so that they can be rebound
+(start cancels the capture, like escape on keyboard; east is itself bindable,
+so its press is deferred until release -- tapping it binds it, holding it for
+two seconds cancels the capture instead).
 
 Left stick moves, right stick looks. Triggers act as buttons once pressed
-past 50%. Sticks go through a radial dead zone with rescaling.
+past 50%. Sticks go through a radial dead zone with rescaling; the left
+stick's response is additionally shaped by a sensitivity curve (full
+deflection always runs at full speed).
 
 The controller rumbles for gameplay feedback: firing the local player's
 weapon, taking damage and picking up items (see GPAD_Rumble and the call
@@ -69,12 +73,15 @@ sites in effects.c / parse.c).
 Console variables:
 
     in_gamepad                enable/disable gamepad input (default 1)
-    in_gamepad_movespeed      left stick sensitivity, movement speed
-                              multiplier (default 1)
+    in_gamepad_movespeed      left stick sensitivity, shapes the response
+                              curve below full deflection (default 1,
+                              linear; higher values react more strongly to
+                              small deflections, full deflection always runs
+                              at full speed)
     in_gamepad_lookspeed      right stick sensitivity, applied on top of
-                              cl_yawspeed/cl_pitchspeed (default 2)
-    in_gamepad_movedeadzone   left stick dead zone, 0..0.5 (default 0.15)
-    in_gamepad_lookdeadzone   right stick dead zone, 0..0.5 (default 0.15)
+                              cl_yawspeed/cl_pitchspeed (default 1)
+    in_gamepad_movedeadzone   left stick dead zone, 0..0.5 (default 0.05)
+    in_gamepad_lookdeadzone   right stick dead zone, 0..0.5 (default 0.05)
     in_gamepad_rumble         enable/disable controller rumble (default 1)
 
 ===============================================================================
@@ -83,6 +90,8 @@ Console variables:
 #define GPAD_TRIGGER_DOWN     0.5f    // trigger press threshold (normalized axis)
 #define GPAD_REPEAT_DELAY     350     // ms before menu key auto-repeat kicks in
 #define GPAD_REPEAT_TIME      70      // ms between auto-repeat menu key events
+#define GPAD_BIND_HOLD_TIME   2000    // ms east (B) must be held during key
+                                      // binding capture to cancel it
 
 #define GPAD_CONTEXT_NONE     0
 #define GPAD_CONTEXT_GAME     1
@@ -191,6 +200,8 @@ static struct {
     bool            btn[GPAD_BTN_COUNT];     // raw physical button states
     gpad_repeat_t   repeat[4];               // dpad up, down, left, right
     bool            menu_enter;              // south button as enter in menus
+    bool            bind_hold;               // east held during binding capture
+    unsigned        bind_hold_time;          // when east went down (ms)
 } prev;
 
 /*
@@ -242,6 +253,34 @@ static void GPAD_DeadzoneStick(float *x, float *y, float dz)
         *x /= mag;
         *y /= mag;
     }
+}
+
+/*
+================
+GPAD_SensitivityStick
+
+Shapes the stick response with a power curve. Full deflection always maps
+to full magnitude (the sensitivity never caps the maximum speed), while the
+sensitivity changes how the speed ramps up below that: high sensitivity
+reacts more strongly to small deflections (concave curve), low sensitivity
+is more gradual (convex curve). The curve is applied radially, so diagonal
+input keeps its direction and magnitude.
+================
+*/
+static void GPAD_SensitivityStick(float *x, float *y, float sens)
+{
+    float mag = sqrtf(*x * *x + *y * *y);
+    float scaled;
+
+    if (mag <= 0.0f) {
+        return;
+    }
+
+    sens = Q_clipf(sens, 0.1f, 10.0f);
+    scaled = powf(mag, 1.0f / sens);
+
+    *x *= scaled / mag;
+    *y *= scaled / mag;
 }
 
 /*
@@ -415,9 +454,9 @@ void GPAD_Init(void)
 
     in_gamepad = Cvar_Get("in_gamepad", "1", CVAR_ARCHIVE);
     in_gamepad_movespeed = Cvar_Get("in_gamepad_movespeed", "1", CVAR_ARCHIVE);
-    in_gamepad_lookspeed = Cvar_Get("in_gamepad_lookspeed", "2", CVAR_ARCHIVE);
-    in_gamepad_movedeadzone = Cvar_Get("in_gamepad_movedeadzone", "0.15", CVAR_ARCHIVE);
-    in_gamepad_lookdeadzone = Cvar_Get("in_gamepad_lookdeadzone", "0.15", CVAR_ARCHIVE);
+    in_gamepad_lookspeed = Cvar_Get("in_gamepad_lookspeed", "1", CVAR_ARCHIVE);
+    in_gamepad_movedeadzone = Cvar_Get("in_gamepad_movedeadzone", "0.05", CVAR_ARCHIVE);
+    in_gamepad_lookdeadzone = Cvar_Get("in_gamepad_lookdeadzone", "0.05", CVAR_ARCHIVE);
     in_gamepad_rumble = Cvar_Get("in_gamepad_rumble", "1", CVAR_ARCHIVE);
 
     GPAD_SetDefaultBindings();
@@ -530,6 +569,11 @@ void GPAD_Frame(void)
         prev.context = context;
     }
 
+    // the deferred east press only matters during key binding capture
+    if (context != GPAD_CONTEXT_MENU || !Key_IsWaitingKey()) {
+        prev.bind_hold = false;
+    }
+
     gpad_state.active = (context != GPAD_CONTEXT_NONE);
 
     if (context == GPAD_CONTEXT_NONE) {
@@ -567,6 +611,9 @@ void GPAD_Frame(void)
         GPAD_DeadzoneStick(&lx, &ly, Q_clipf(in_gamepad_movedeadzone->value, 0.0f, 0.5f));
         GPAD_DeadzoneStick(&rx, &ry, Q_clipf(in_gamepad_lookdeadzone->value, 0.0f, 0.5f));
 
+        // shape the left stick response; the right stick stays linear
+        GPAD_SensitivityStick(&lx, &ly, in_gamepad_movespeed->value);
+
         // stick up is forward, stick down is backward
         gpad_state.forward = -ly;
         gpad_state.side = lx;
@@ -588,13 +635,35 @@ void GPAD_Frame(void)
         // ---------------- menu context, binding capture ----------------
 
         // a key binding capture is in progress: pass raw button events so
-        // that gamepad buttons can be bound from the key binding menus;
-        // east (B) and start cancel the capture, like escape on keyboard
+        // that gamepad buttons can be bound from the key binding menus.
+        // start cancels the capture, like escape on keyboard. east (B) is
+        // itself bindable, so its press is deferred until release: tapping
+        // it binds it (the events are sent together on release), holding it
+        // for GPAD_BIND_HOLD_TIME cancels the capture instead.
+        if (btn[GPAD_BTN_B]) {
+            if (!prev.bind_hold) {
+                prev.bind_hold = true;
+                prev.bind_hold_time = com_eventTime;
+            } else if (com_eventTime - prev.bind_hold_time >= GPAD_BIND_HOLD_TIME) {
+                prev.bind_hold = false;
+                Key_Event(K_ESCAPE, true, com_eventTime);
+                Key_Event(K_ESCAPE, false, com_eventTime);
+            }
+        } else if (prev.bind_hold) {
+            prev.bind_hold = false;
+            Key_Event(K_PAD_B, true, com_eventTime);
+            Key_Event(K_PAD_B, false, com_eventTime);
+        }
+
         for (i = 0; i < GPAD_BTN_COUNT; i++) {
             if (btn[i] != prev.btn[i]) {
                 int key = gpad_keymap[i];
 
-                if (btn[i] && (i == GPAD_BTN_B || i == GPAD_BTN_START)) {
+                if (i == GPAD_BTN_B) {
+                    continue;   // deferred, handled above
+                }
+
+                if (btn[i] && i == GPAD_BTN_START) {
                     key = K_ESCAPE;
                 }
 
@@ -610,7 +679,7 @@ void GPAD_Frame(void)
         GPAD_RepeatKey(&prev.repeat[2], btn[GPAD_BTN_DPAD_LEFT], K_LEFTARROW);
         GPAD_RepeatKey(&prev.repeat[3], btn[GPAD_BTN_DPAD_RIGHT], K_RIGHTARROW);
 
-        // south selects (enter), east backs out (escape)
+        // south selects (enter), east and start back out (escape)
         if (btn[GPAD_BTN_A]) {
             if (!prev.btn[GPAD_BTN_A] && !prev.menu_enter) {
                 prev.menu_enter = true;
@@ -622,6 +691,7 @@ void GPAD_Frame(void)
         }
 
         GPAD_EscapePair(btn[GPAD_BTN_B], GPAD_BTN_B);
+        GPAD_EscapePair(btn[GPAD_BTN_START], GPAD_BTN_START);
     }
 
     // remember the raw physical states for next frame's edge detection

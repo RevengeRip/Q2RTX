@@ -30,10 +30,11 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 // analog + digital summary of the gamepad state for the current frame
 typedef struct {
     bool    active;     // a gamepad is connected and input is accepted
-    float   forward;    // left stick Y axis, -1..1 (analog move fraction)
-    float   side;       // left stick X axis, -1..1
-    float   yaw;        // right stick X axis, -1..1 (look)
-    float   pitch;      // right stick Y axis, -1..1 (look)
+    float   forward;    // left stick Y axis, -1..1 (analog move fraction,
+                        // dead zone + sensitivity curve applied)
+    float   side;       // left stick X axis, -1..1 (same processing)
+    float   yaw;        // right stick X axis, -1..1 (look, dead zone applied)
+    float   pitch;      // right stick Y axis, -1..1 (look, dead zone applied)
     bool    any;        // any action button or trigger is held (BUTTON_ANY)
 } gpad_state_t;
 
