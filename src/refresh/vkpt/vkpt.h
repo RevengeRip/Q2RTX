@@ -197,7 +197,7 @@ typedef struct QVK_s {
 	// convention (scRGB): an surface luminance of 1.0 is 80 nits; SDR/
 	// reference white sits at hdr_sdr_white_level and the display peak at
 	// hdr_sdr_white_level * hdr_headroom.
-	bool                        hdr_enabled;         // headroom above SDR white (HDR display)
+	bool                        hdr_enabled;         // headroom above SDR white and a peak above the HDR minimum (HDR display)
 	float                       hdr_sdr_white_level; // SDR/reference white, surface units (>= 1)
 	float                       hdr_headroom;        // peak / SDR white (>= 1)
 	float                       hdr_peak_nits;       // display peak luminance, cd/m^2

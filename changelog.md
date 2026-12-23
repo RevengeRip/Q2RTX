@@ -32,7 +32,9 @@
     the HDR display APIs) and tone maps the scene to them, with SDR content
     (the UI) targeting the reference luminance. The preferred image
     description is re-checked whenever it changes (e.g. when the window moves
-    between monitors of different capabilities).
+    between monitors of different capabilities). Displays with a peak
+    brightness of 300 nits or less (some SDR monitors report a small amount
+    of headroom) are treated as SDR.
 
 **Misc Improvements:**
 

@@ -587,6 +587,11 @@ qvkDestroyDebugUtilsMessengerEXT(
 // formats get probed again (e.g. after the window moved to another monitor).
 static bool hdr_format_unsupported = false;
 
+// Minimum display peak luminance (cd/m^2) required for HDR output; displays
+// at or below this peak are treated as SDR even if SDL reports headroom
+// (some SDR monitors do). See vkpt_update_display_hdr().
+#define HDR_MIN_PEAK_NITS 300.0f
+
 /*
 ============
 vkpt_update_display_hdr
@@ -602,8 +607,9 @@ sync with the compositor/driver at all times.
 The values follow the scRGB convention: a surface luminance of 1.0 is 80
 nits; SDR/reference white sits at hdr_sdr_white_level and the display peak
 at hdr_sdr_white_level * hdr_headroom. A display counts as HDR when its
-maximum (mastering) luminance exceeds the reference luminance, i.e. when
-the headroom is above 1.
+maximum (mastering) luminance exceeds the reference luminance (headroom
+above 1) and the peak is above HDR_MIN_PEAK_NITS; displays below that peak,
+like SDR monitors reporting a small amount of headroom, are treated as SDR.
 
 Returns true if the state changed since the previous call.
 ============
@@ -634,6 +640,16 @@ vkpt_update_display_hdr(void)
 	} else {
 		sdr_white_level = max(sdr_white_level, 1.0f);
 		headroom = max(headroom, 1.0f);
+
+		// SDL flags any display with headroom above SDR white as HDR, but
+		// some SDR monitors report a small amount of headroom (e.g. a
+		// 200-nit peak over a 125-nit paper white); only treat the display
+		// as HDR if its peak brightness is high enough to matter.
+		if (sdr_white_level * 80.0f * headroom <= HDR_MIN_PEAK_NITS) {
+			hdr_enabled = false;
+			sdr_white_level = 1.0f;
+			headroom = 1.0f;
+		}
 	}
 
 	bool changed = (hdr_enabled != qvk.hdr_enabled)
