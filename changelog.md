@@ -7,18 +7,24 @@
   * Added game controller (gamepad) support via the SDL3 gamepad API. The
     left stick moves, the right stick looks, and the buttons act as ordinary
     bindable keys (the `PAD_*` virtual keys) with sensible defaults (attack,
-    jump, use, swim down, weapon switching, inventory, game menu); in menus
+    jump, crouch, weapon switching, inventory, item use and navigation, help
+    computer, quick save/load, game menu); in menus
     the dpad navigates, south selects and east or start backs out. Hot-plugging
-    is supported. New console variables: `in_gamepad`, `in_gamepad_movespeed`,
+    is supported. Gyro aim can be enabled in the Controller Setup menu: the
+    view is steered by physically rotating the controller, with a sensitivity
+    slider and a calibration action that measures the sensor's natural drift
+    while the controller is held still and compensates for it. New console
+    variables: `in_gamepad`, `in_gamepad_movespeed`,
     `in_gamepad_lookspeed`, `in_gamepad_movedeadzone`,
-    `in_gamepad_lookdeadzone` and `in_gamepad_rumble`. Firing the local
+    `in_gamepad_lookdeadzone`, `in_gamepad_rumble`, `in_gamepad_gyro`,
+    `in_gamepad_gyrospeed` and `in_gamepad_gyrooffset_*`. Firing the local
     player's weapon, taking damage and picking up items vibrate the
     controller (toggleable with `in_gamepad_rumble` or in the Controller
     Setup menu). A new "Controller Setup" menu (Options ->
-    Input Setup) enables/disables the gamepad and configures the stick
-    sensitivities and dead zones, and the gamepad buttons are listed in the
-    key binding menus, where they can be rebound (pressing a gamepad button
-    while binding captures it).
+    Input Setup) enables/disables the gamepad, configures the stick
+    sensitivities and dead zones and the gyro aim, and the gamepad buttons
+    are listed in the key binding menus, where they can be rebound (pressing
+    a gamepad button while binding captures it).
 
   * HDR output is now fully automatic: the engine queries the display's HDR
     capabilities and luminance targets through SDL (on Wayland, from the

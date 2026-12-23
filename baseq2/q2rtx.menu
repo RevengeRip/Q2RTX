@@ -508,6 +508,10 @@ begin controller
     toggle "enable gamepad" in_gamepad
     toggle "rumble" in_gamepad_rumble
     blank
+    toggle "gyro aim" in_gamepad_gyro
+    range -f "%.1f" "gyro sensitivity" in_gamepad_gyrospeed 0.1 10 0.1
+    action -s "hold the controller still for 3 seconds" "calibrate gyro" gamepad_calibrate_gyro
+    blank
     range -f "%.1f" "left stick sensitivity" in_gamepad_movespeed 0.1 5 0.1
     range -f "%.1f" "right stick sensitivity" in_gamepad_lookspeed 0.1 10 0.1
     blank
@@ -541,10 +545,10 @@ begin keys
     // gamepad buttons (rebindable; see gamepad.c for the K_PAD_* keys)
     padbind PAD_RT "pad right trigger" +attack
     padbind PAD_A "pad A" +moveup
-    padbind PAD_B "pad B" +use
-    padbind PAD_LT "pad left trigger" +movedown
-    padbind PAD_L3 "pad left stick click"
-    padbind PAD_R3 "pad right stick click"
+    padbind PAD_B "pad B" +movedown
+    padbind PAD_LT "pad left trigger" +moveup
+    padbind PAD_L3 "pad left stick click" "load quick"
+    padbind PAD_R3 "pad right stick click" "save quick"
     blank
     action "legacy keys..." pushmenu keys_legacy
 end
@@ -574,12 +578,12 @@ begin keys_function
     blank
     // gamepad buttons (rebindable; see gamepad.c for the K_PAD_* keys)
     padbind PAD_START "pad start" "pushmenu game"
-    padbind PAD_BACK "pad back"
+    padbind PAD_BACK "pad back" help
     padbind PAD_GUIDE "pad guide"
-    padbind PAD_DPAD_UP "pad dpad up"
+    padbind PAD_DPAD_UP "pad dpad up" invuse
     padbind PAD_DPAD_DOWN "pad dpad down"
-    padbind PAD_DPAD_LEFT "pad dpad left"
-    padbind PAD_DPAD_RIGHT "pad dpad right"
+    padbind PAD_DPAD_LEFT "pad dpad left" invprev
+    padbind PAD_DPAD_RIGHT "pad dpad right" invnext
 end
 
 begin keys_legacy

@@ -45,13 +45,19 @@ by pressing them.
 Default button mapping (Xbox layout / PlayStation layout):
 
     right trigger (R2)       +attack
-    left trigger  (L2)       +movedown (swim down / descend)
+    left trigger  (L2)       +moveup (jump / swim up)
     south     (A / Cross)    +moveup (jump / swim up)
-    east      (B / Circle)   +use
+    east      (B / Circle)   +movedown (crouch / swim down)
     west      (X / Square)   weaplast
     north     (Y / Triangle) inven
     left btn  (LB / L1)      weapprev
     right btn (RB / R1)      weapnext
+    back      (Select)       help computer
+    left stick  (L3)         quick load
+    right stick (R3)         quick save
+    dpad up                  use item
+    dpad left                prev item
+    dpad right               next item
     start     (Options)      open the game menu / back out of menus
 
 In menus, the dpad navigates (with auto-repeat), south selects (enter), and
@@ -65,6 +71,15 @@ Left stick moves, right stick looks. Triggers act as buttons once pressed
 past 50%. Sticks go through a radial dead zone with rescaling; the left
 stick's response is additionally shaped by a sensitivity curve (full
 deflection always runs at full speed).
+
+Gyro aim: with in_gamepad_gyro enabled, physically rotating the controller
+turns and tilts the view directly (the right stick keeps working on top of
+it). The raw gyro rates are corrected for a calibrated drift offset that
+compensates the sensor's natural drift when held still: run the "calibrate
+gyro" action in the controller menu (or the gamepad_calibrate_gyro command)
+and hold the controller still while it samples for a few seconds; movement
+during sampling restarts it. The offset is stored in in_gamepad_gyrooffset_x
+/ _y / _z (rad/s per axis) and survives restarts.
 
 The controller rumbles for gameplay feedback: firing the local player's
 weapon, taking damage and picking up items (see GPAD_Rumble and the call
@@ -83,6 +98,12 @@ Console variables:
     in_gamepad_movedeadzone   left stick dead zone, 0..0.5 (default 0.05)
     in_gamepad_lookdeadzone   right stick dead zone, 0..0.5 (default 0.05)
     in_gamepad_rumble         enable/disable controller rumble (default 1)
+    in_gamepad_gyro           enable/disable gyro aim (default 0)
+    in_gamepad_gyrospeed      gyro sensitivity, 1 maps the controller
+                              rotation 1:1 to the view rotation (default 2.5)
+    in_gamepad_gyrooffset_x   calibrated gyro drift offsets in rad/s, one
+    in_gamepad_gyrooffset_y   per axis, set by gamepad_calibrate_gyro
+    in_gamepad_gyrooffset_z
 
 ===============================================================================
 */
@@ -92,6 +113,11 @@ Console variables:
 #define GPAD_REPEAT_TIME      70      // ms between auto-repeat menu key events
 #define GPAD_BIND_HOLD_TIME   2000    // ms east (B) must be held during key
                                       // binding capture to cancel it
+#define GPAD_RAD2DEG          (180.0f / M_PI)   // rad/s -> deg/s
+#define GPAD_CALIBRATE_TIME   3000    // ms of stillness sampled when
+                                      // calibrating the gyro drift
+#define GPAD_CALIBRATE_MOVE   0.25f   // rad/s above which movement
+                                      // invalidates the calibration samples
 
 #define GPAD_CONTEXT_NONE     0
 #define GPAD_CONTEXT_GAME     1
@@ -147,15 +173,21 @@ static const struct {
     int             key;
     const char      *cmd;
 } gpad_defaults[] = {
-    { K_PAD_RT,      "+attack" },
-    { K_PAD_LT,      "+movedown" },
-    { K_PAD_A,       "+moveup" },
-    { K_PAD_B,       "+use" },
-    { K_PAD_X,       "weaplast" },
-    { K_PAD_Y,       "inven" },
-    { K_PAD_LB,      "weapprev" },
-    { K_PAD_RB,      "weapnext" },
-    { K_PAD_START,   "pushmenu game" }
+    { K_PAD_RT,          "+attack" },
+    { K_PAD_LT,          "+moveup" },
+    { K_PAD_A,           "+moveup" },
+    { K_PAD_B,           "+movedown" },
+    { K_PAD_X,           "weaplast" },
+    { K_PAD_Y,           "inven" },
+    { K_PAD_LB,          "weapprev" },
+    { K_PAD_RB,          "weapnext" },
+    { K_PAD_BACK,        "help" },
+    { K_PAD_L3,          "load quick" },
+    { K_PAD_R3,          "save quick" },
+    { K_PAD_DPAD_UP,     "invuse" },
+    { K_PAD_DPAD_LEFT,   "invprev" },
+    { K_PAD_DPAD_RIGHT,  "invnext" },
+    { K_PAD_START,       "pushmenu game" }
 };
 
 #define GPAD_DEFAULT_COUNT    ((int)(sizeof(gpad_defaults) / sizeof(gpad_defaults[0])))
@@ -193,6 +225,11 @@ cvar_t *in_gamepad_lookspeed;
 cvar_t *in_gamepad_movedeadzone;
 cvar_t *in_gamepad_lookdeadzone;
 cvar_t *in_gamepad_rumble;
+cvar_t *in_gamepad_gyro;
+cvar_t *in_gamepad_gyrospeed;
+cvar_t *in_gamepad_gyrooffset_x;
+cvar_t *in_gamepad_gyrooffset_y;
+cvar_t *in_gamepad_gyrooffset_z;
 
 // previous frame's state, for edge detection
 static struct {
@@ -203,6 +240,13 @@ static struct {
     bool            bind_hold;               // east held during binding capture
     unsigned        bind_hold_time;          // when east went down (ms)
 } prev;
+
+// gyro drift calibration state (see GPAD_GyroCalibrate)
+static struct {
+    unsigned    end_time;     // when the sampling window ends (0 = inactive)
+    float       sum[3];       // accumulated raw gyro rates
+    int         count;        // number of samples taken
+} gyro_cal;
 
 /*
 ================
@@ -281,6 +325,23 @@ static void GPAD_SensitivityStick(float *x, float *y, float sens)
 
     *x *= scaled / mag;
     *y *= scaled / mag;
+}
+
+/*
+================
+GPAD_ReadGyro
+
+Reads the raw gyroscope rates (rad/s) of the connected gamepad: rates[0]
+is the nod rate (positive = tilting up), rates[1] the turn rate (positive
+= turning left) and rates[2] the roll rate, in the controller's frame.
+Returns false if no gamepad is connected or the read fails (e.g. the
+controller has no gyroscope).
+================
+*/
+static bool GPAD_ReadGyro(float rates[3])
+{
+    return gpad.inited && gpad.gamepad &&
+           SDL_GetGamepadSensorData(gpad.gamepad, SDL_SENSOR_GYRO, rates, 3);
 }
 
 /*
@@ -413,6 +474,88 @@ void GPAD_Rumble(gpad_rumble_t effect, float scale)
 
 /*
 ================
+GPAD_GyroCalibrate
+
+Runs the gyro drift calibration started by gamepad_calibrate_gyro: samples
+the raw gyro rates while the controller is held still and stores their
+average as the drift offset, which is subtracted from all subsequent
+readings. Any real movement invalidates the samples and restarts the
+sampling window.
+================
+*/
+static void GPAD_GyroCalibrate(void)
+{
+    float rates[3];
+    int i;
+
+    if (!gyro_cal.end_time) {
+        return;
+    }
+
+    if (GPAD_ReadGyro(rates)) {
+        for (i = 0; i < 3; i++) {
+            if (fabsf(rates[i]) > GPAD_CALIBRATE_MOVE) {
+                // movement: throw the samples away and start over
+                gyro_cal.sum[0] = gyro_cal.sum[1] = gyro_cal.sum[2] = 0;
+                gyro_cal.count = 0;
+                gyro_cal.end_time = com_eventTime + GPAD_CALIBRATE_TIME;
+                SCR_CenterPrint("Gyro calibration: movement detected, hold the controller still.");
+                return;
+            }
+        }
+
+        for (i = 0; i < 3; i++) {
+            gyro_cal.sum[i] += rates[i];
+        }
+        gyro_cal.count++;
+    }
+
+    if (com_eventTime < gyro_cal.end_time) {
+        return;
+    }
+
+    gyro_cal.end_time = 0;
+
+    if (!gyro_cal.count) {
+        SCR_CenterPrint("Gyro calibration failed: no gyro data.");
+        return;
+    }
+
+    Cvar_SetValue(in_gamepad_gyrooffset_x, gyro_cal.sum[0] / gyro_cal.count, FROM_CODE);
+    Cvar_SetValue(in_gamepad_gyrooffset_y, gyro_cal.sum[1] / gyro_cal.count, FROM_CODE);
+    Cvar_SetValue(in_gamepad_gyrooffset_z, gyro_cal.sum[2] / gyro_cal.count, FROM_CODE);
+    SCR_CenterPrint("Gyro calibrated.");
+}
+
+/*
+================
+GPAD_CalibrateGyro_f
+
+Starts the gyro drift calibration: hold the controller still while it
+samples for GPAD_CALIBRATE_TIME; the average rate is stored as the drift
+offset (see GPAD_GyroCalibrate).
+================
+*/
+static void GPAD_CalibrateGyro_f(void)
+{
+    if (!gpad.inited || !gpad.gamepad) {
+        SCR_CenterPrint("Gyro calibration failed: no gamepad connected.");
+        return;
+    }
+
+    if (!SDL_GamepadHasSensor(gpad.gamepad, SDL_SENSOR_GYRO)) {
+        SCR_CenterPrint("Gyro calibration failed: this gamepad has no gyroscope.");
+        return;
+    }
+
+    gyro_cal.sum[0] = gyro_cal.sum[1] = gyro_cal.sum[2] = 0;
+    gyro_cal.count = 0;
+    gyro_cal.end_time = com_eventTime + GPAD_CALIBRATE_TIME;
+    SCR_CenterPrint("Calibrating gyro: hold the controller still...");
+}
+
+/*
+================
 GPAD_GetContext
 ================
 */
@@ -458,6 +601,13 @@ void GPAD_Init(void)
     in_gamepad_movedeadzone = Cvar_Get("in_gamepad_movedeadzone", "0.05", CVAR_ARCHIVE);
     in_gamepad_lookdeadzone = Cvar_Get("in_gamepad_lookdeadzone", "0.05", CVAR_ARCHIVE);
     in_gamepad_rumble = Cvar_Get("in_gamepad_rumble", "1", CVAR_ARCHIVE);
+    in_gamepad_gyro = Cvar_Get("in_gamepad_gyro", "0", CVAR_ARCHIVE);
+    in_gamepad_gyrospeed = Cvar_Get("in_gamepad_gyrospeed", "2.5", CVAR_ARCHIVE);
+    in_gamepad_gyrooffset_x = Cvar_Get("in_gamepad_gyrooffset_x", "0", CVAR_ARCHIVE);
+    in_gamepad_gyrooffset_y = Cvar_Get("in_gamepad_gyrooffset_y", "0", CVAR_ARCHIVE);
+    in_gamepad_gyrooffset_z = Cvar_Get("in_gamepad_gyrooffset_z", "0", CVAR_ARCHIVE);
+
+    Cmd_AddCommand("gamepad_calibrate_gyro", GPAD_CalibrateGyro_f);
 
     GPAD_SetDefaultBindings();
 
@@ -477,6 +627,9 @@ void GPAD_Init(void)
         for (i = 0; i < num_gamepads; i++) {
             gpad.gamepad = SDL_OpenGamepad(gamepads[i]);
             if (gpad.gamepad) {
+                // make sure the gyroscope reports data (for gyro aim and
+                // drift calibration); harmless on controllers without one
+                SDL_SetGamepadSensorEnabled(gpad.gamepad, SDL_SENSOR_GYRO, true);
                 Com_Printf("Using gamepad: %s\n", SDL_GetGamepadName(gpad.gamepad));
                 break;
             }
@@ -526,6 +679,7 @@ void GPAD_DeviceEvent(int type, unsigned int which)
         if (!gpad.gamepad) {
             gpad.gamepad = SDL_OpenGamepad((SDL_JoystickID)which);
             if (gpad.gamepad) {
+                SDL_SetGamepadSensorEnabled(gpad.gamepad, SDL_SENSOR_GYRO, true);
                 Com_Printf("Gamepad connected: %s\n",
                            SDL_GetGamepadName(gpad.gamepad));
             } else {
@@ -558,6 +712,8 @@ void GPAD_Frame(void)
     gpad_state.side = 0;
     gpad_state.yaw = 0;
     gpad_state.pitch = 0;
+    gpad_state.gyaw = 0;
+    gpad_state.gpitch = 0;
     gpad_state.any = false;
 
     context = GPAD_GetContext();
@@ -573,6 +729,10 @@ void GPAD_Frame(void)
     if (context != GPAD_CONTEXT_MENU || !Key_IsWaitingKey()) {
         prev.bind_hold = false;
     }
+
+    // gyro drift calibration runs in any context (it is typically started
+    // from the controller menu) and needs only a connected gamepad
+    GPAD_GyroCalibrate();
 
     gpad_state.active = (context != GPAD_CONTEXT_NONE);
 
@@ -619,6 +779,24 @@ void GPAD_Frame(void)
         gpad_state.side = lx;
         gpad_state.yaw = rx;
         gpad_state.pitch = ry;
+
+        // gyro aim: physically rotating the controller drives the view on
+        // top of the right stick; the calibrated drift offset is subtracted
+        // from the raw rates and the result is converted to degrees per
+        // second scaled by the sensitivity. Positive yaw means look right
+        // and positive pitch means look down (same convention as the right
+        // stick), while a positive gyro rate means turn left / tilt up.
+        if (in_gamepad_gyro->integer) {
+            float rates[3];
+            float sens = Q_clipf(in_gamepad_gyrospeed->value, 0.1f, 10.0f);
+
+            if (GPAD_ReadGyro(rates)) {
+                gpad_state.gyaw = (in_gamepad_gyrooffset_y->value - rates[1]) *
+                                  GPAD_RAD2DEG * sens;
+                gpad_state.gpitch = (in_gamepad_gyrooffset_x->value - rates[0]) *
+                                    GPAD_RAD2DEG * sens;
+            }
+        }
 
         for (i = 0; i < GPAD_BTN_COUNT; i++) {
             gpad_state.any |= btn[i];

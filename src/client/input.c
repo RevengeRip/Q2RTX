@@ -545,6 +545,14 @@ static void CL_AdjustAngles(int msec)
                                 in_gamepad_lookspeed->value * gpad_state.pitch *
                                 (m_invert->integer ? -1.0f : 1.0f);
     }
+
+    // add gyro aim; the drift offset and the sensitivity are applied in
+    // gamepad.c, the rates arrive in degrees per second
+    if (gpad_state.gyaw || gpad_state.gpitch) {
+        cl.viewangles[YAW] -= speed * gpad_state.gyaw;
+        cl.viewangles[PITCH] += speed * gpad_state.gpitch *
+                                (m_invert->integer ? -1.0f : 1.0f);
+    }
 }
 
 /*
