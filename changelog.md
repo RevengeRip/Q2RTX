@@ -1,68 +1,43 @@
 # Quake II RTX Change Log
 
-## Unreleased
+## 2.0.0
 
 **New Features:**
 
-  * Added game controller (gamepad) support via the SDL3 gamepad API. The
-    left stick moves, the right stick looks, and the buttons act as ordinary
-    bindable keys (the `PAD_*` virtual keys) with sensible defaults (attack,
-    jump, crouch, weapon switching, inventory, item use and navigation, help
-    computer, quick save/load, game menu); in menus
-    the dpad navigates, south selects and east or start backs out. Hot-plugging
-    is supported. Gyro aim can be enabled in the Controller Setup menu: the
-    view is steered by physically rotating the controller, with a sensitivity
-    slider and a calibration action that measures the sensor's natural drift
-    while the controller is held still and compensates for it. New console
-    variables: `in_gamepad`, `in_gamepad_movespeed`,
-    `in_gamepad_lookspeed`, `in_gamepad_movedeadzone`,
-    `in_gamepad_lookdeadzone`, `in_gamepad_rumble`, `in_gamepad_gyro`,
-    `in_gamepad_gyrospeed` and `in_gamepad_gyrooffset_*`. Firing the local
-    player's weapon, taking damage and picking up items vibrate the
-    controller (toggleable with `in_gamepad_rumble` or in the Controller
-    Setup menu). A new "Controller Setup" menu (Options ->
-    Input Setup) enables/disables the gamepad, configures the stick
-    sensitivities and dead zones and the gyro aim, and the gamepad buttons
-    are listed in the key binding menus, where they can be rebound (pressing
-    a gamepad button while binding captures it).
+  * Added gamepad support via the SDL3 gamepad API: the sticks handle
+    movement and looking, buttons act as ordinary bindable keys, with
+    sensible default bindings and hot-plug support. Includes controller
+    rumble, gyro aim with drift calibration, and a Controller Setup menu
+    (Options -> Input Setup) for sensitivities, dead zones and gyro
+    settings. New `in_gamepad*` console variables.
 
-  * HDR output is now fully automatic: the engine queries the display's HDR
-    capabilities and luminance targets through SDL (on Wayland, from the
-    color management protocol's preferred image description; on Windows, from
-    the HDR display APIs) and tone maps the scene to them, with SDR content
-    (the UI) targeting the reference luminance. The preferred image
-    description is re-checked whenever it changes (e.g. when the window moves
-    between monitors of different capabilities). Displays with a peak
-    brightness of 300 nits or less (some SDR monitors report a small amount
-    of headroom) are treated as SDR.
+  * HDR output is now fully automatic: the engine detects the display's
+    HDR capabilities and luminance targets through SDL and tone maps the
+    scene accordingly, with the UI targeting the SDR reference luminance.
+    HDR10 (SMPTE ST 2084 PQ) swapchain output is supported where the
+    display provides it. The display is re-checked when it changes (e.g.
+    moving the window between monitors); displays with a peak brightness
+    of 300 nits or less are treated as SDR.
 
 **Misc Improvements:**
 
-  * Ported from SDL2 to SDL3
+  * Ported from SDL2 to SDL3.
   * Default CMake options now prefer the system libraries (zlib, OpenAL
-    Soft, cURL, SDL3) over the bundled ones, and the GL renderer is
-    disabled by default.
-  * The build no longer drops artifacts into the source tree. Executables,
-    the game module and the compiled shaders are now produced inside the
-    build directory, and `cmake --install` assembles a complete, runnable
-    game tree in the configured install prefix (`-DCMAKE_INSTALL_PREFIX`).
-  * The engine now locates its game data relative to the executable's own
-    location, so an install to any prefix (e.g. `/usr/local`) works
-    regardless of the working directory. Previously only `/usr/share/quake2rtx`
-    and the working directory were checked, so installs to other prefixes
-    failed to find the shaders and game module.
-  * Added `CONFIG_FLAT_INSTALL` for the regular Quake 2 install layout: the
-    executables are installed next to `baseq2/` in the install prefix instead
-    of under `bin/` + `share/`, and the engine locates the data directory next
-    to the executable for that layout as well.
+    Soft, cURL, SDL3) over the bundled ones; the GL renderer is disabled
+    by default.
+  * Build artifacts are now produced in the build tree instead of the
+    source tree, and `cmake --install` assembles a complete, runnable
+    game tree in the install prefix.
+  * The engine locates its game data relative to the executable, so an
+    install to any prefix works regardless of the working directory.
+  * Added `CONFIG_FLAT_INSTALL` for the regular Quake 2 install layout
+    (executables next to `baseq2/` instead of `bin/` + `share/`).
   * The renderer selector in the video menu is hidden when only one
-    renderer is compiled into the build (the read-only `vid_renderers`
-    cvar reports how many are available).
+    renderer is compiled into the build.
   * Removed the `vid_hdr`, `ui_hdr_nits` and `tm_hdr_peak_nits` console
-    variables; the HDR luminance targets are detected from the display
-    automatically now. Added `vid_sdr_only` to limit the output to SDR
-    (e.g. for performance reasons). The HDR settings menu is gone; the
-    saturation adjustment moved into the video menu.
+    variables and the HDR settings menu (the luminance targets are
+    detected automatically; the saturation adjustment moved into the
+    video menu). Added `vid_sdr_only` to limit the output to SDR.
 
 ## 1.8.1
 

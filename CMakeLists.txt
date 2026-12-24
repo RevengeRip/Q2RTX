@@ -5,9 +5,9 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 project(quake2-RTX)
 include(GNUInstallDirs)
-set(Q2RTX_VERSION_MAJOR 1)
-set(Q2RTX_VERSION_MINOR 8)
-set(Q2RTX_VERSION_POINT 1)
+set(Q2RTX_VERSION_MAJOR 2)
+set(Q2RTX_VERSION_MINOR 0)
+set(Q2RTX_VERSION_POINT 0)
 
 # get short-hash
 execute_process(

@@ -1,19 +1,5 @@
 # Quake II RTX
 
-## Project Discontinued
-
-**This repository is no longer maintained.**
-
-If you're looking for a downloadable installer for Quake II RTX, please visit the [Releases](https://github.com/NVIDIA/Q2RTX/releases) page.
-
-If you would like to make some improvements, feel free to fork this repository or look for other community projects based on Quake II RTX.
-
-<br>
-<br>
-<br>
-
-## Original README
-
 **Quake II RTX** is NVIDIA's attempt at implementing a fully functional 
 version of Id Software's 1997 hit game **Quake II** with RTX path-traced 
 global illumination.
@@ -57,9 +43,9 @@ original game.
   - Sunlight with direct and indirect illumination
   - Volumetric lighting (god-rays)
 
-You can download functional builds of the game from [GitHub Releases](https://github.com/NVIDIA/Q2RTX/releases).
+You can download functional builds of the game from [GitHub Releases](https://github.com/RevengeRip/Q2RTX/releases).
 
-Latest development builds can be found in the [Actions](https://github.com/NVIDIA/Q2RTX/actions/workflows/build.yml) tab.
+Latest development builds can be found in the [Actions](https://github.com/RevengeRip/Q2RTX/actions/workflows/build.yml) tab.
 To run a development build, download the artifact, extract it and put `q2rtx_media.pkz`, `blue_noise.pkz` and the `pak*.pak` files from the original game into `baseq2/`.
 
 ## Additional Information
@@ -84,7 +70,7 @@ Also, some source files have comments that explain various parts of the renderer
 
   * [GeForce.com Forums](https://forums.geforce.com/default/topic/1119082/geforce-rtx-20-series/quake-ii-rtx-installation-guide/)
   * [Steam Community Hub](https://steamcommunity.com/app/1089130)
-  * [GitHub Issue Tracker](https://github.com/NVIDIA/Q2RTX/issues)
+  * [GitHub Issue Tracker](https://github.com/RevengeRip/Q2RTX/issues)
 
 ## System Requirements
 
@@ -96,7 +82,7 @@ recent ones).
 
 |             | Windows    | Linux                          |
 |-------------|------------|--------------------------------|
-| Min Version | Win 7 x64  | Ubuntu 16.04 x86_64 or aarch64 |
+| Min Version | Win 10 x64 | Ubuntu 16.04 x86_64 or aarch64 |
 
 Note: only the Windows 10 version has been extensively tested.
 
@@ -111,7 +97,7 @@ Note: Linux ppc64le is also known to work though not officially supported.
 | NVIDIA GPU driver <br> https://www.geforce.com/drivers  | 460.82      |
 | AMD GPU driver <br> https://www.amd.com/en/support      | 21.1.1      |
 | git <br> https://git-scm.com/downloads                  | 2.15        |
-| CMake <br> https://cmake.org/download/                  | 3.8         |
+| CMake <br> https://cmake.org/download/                  | 3.15        |
 | Vulkan SDK <br> https://www.lunarg.com/vulkan-sdk/      | 1.2.162     |
 
 ## Submodules
@@ -129,7 +115,7 @@ Note: Linux ppc64le is also known to work though not officially supported.
 
   1. Clone the repository and its submodules from git :
 
-     `git clone --recursive https://github.com/NVIDIA/Q2RTX.git `
+     `git clone --recursive https://github.com/RevengeRip/Q2RTX.git `
 
   2. Create a build folder named `build` under the repository root (`Q2RTX/build`)     
 
@@ -139,7 +125,7 @@ Note: Linux ppc64le is also known to work though not officially supported.
 
      Note: the asset packages are required for the engine to run.
      Specifically, the `blue_noise.pkz` and `q2rtx_media.pkz` files or their extracted contents.
-     The package files can be found in the [GitHub releases](https://github.com/NVIDIA/Q2RTX/releases) or in the published builds of Quake II RTX.
+     The package files can be found in the [GitHub releases](https://github.com/RevengeRip/Q2RTX/releases) or in the published builds of Quake II RTX.
 
   4. Configure CMake with either the GUI or the command line and point the build at the `build` folder
      created in step 2.
@@ -274,7 +260,7 @@ other computers, so choose a good password.
 
 The engine includes support for placing a test model in any location. You can use any MD2, MD3 or IQM model. Follow these steps to use this feature:
 
-  - To use the material sampling balls model, download the `shader_balls.pkz` package from the [Releases](https://github.com/NVIDIA/Q2RTX/releases) page. Place or extract that package into your `baseq2` folder.
+  - To use the material sampling balls model, download the `shader_balls.pkz` package from the [Releases](https://github.com/RevengeRip/Q2RTX/releases) page. Place or extract that package into your `baseq2` folder.
   - Run the game with the `cl_testmodel` variable set to the path of the test model.
   - Use the `puttest` command to place the test model at the current player location.
   - Adjust the test model animation speed with the `cl_testfps` variable and its opacity with the `cl_testalpha` variable.
